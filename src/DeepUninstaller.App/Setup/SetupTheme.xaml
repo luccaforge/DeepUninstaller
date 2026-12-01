@@ -1,8 +1,6 @@
-<Application x:Class="DeepUninstaller.Setup.App"
-             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             StartupUri="SetupWindow.xaml">
-    <Application.Resources>
+<!-- Visual do instalador/desinstalador (só vale dentro da SetupWindow). -->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
         <SolidColorBrush x:Key="Bg" Color="#0B0D12"/>
         <SolidColorBrush x:Key="Surface" Color="#141823"/>
         <SolidColorBrush x:Key="Track" Color="#1B2130"/>
@@ -93,5 +91,4 @@
                 </Setter.Value>
             </Setter>
         </Style>
-    </Application.Resources>
-</Application>
+</ResourceDictionary>

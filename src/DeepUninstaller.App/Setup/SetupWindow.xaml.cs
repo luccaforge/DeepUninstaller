@@ -1,37 +1,41 @@
-using DeepUninstaller.Core.Util;
 using System.Windows;
 using System.Windows.Input;
+using DeepUninstaller.Core.Util;
 using Microsoft.Win32;
 
-namespace DeepUninstaller.Setup;
+namespace DeepUninstaller.App.Setup;
 
+/// <summary>Instalador e desinstalador do próprio DeepUninstaller (DeepUninstaller.exe --install / --uninstall).</summary>
 public partial class SetupWindow : Window
 {
     enum Stage { Welcome, Working, Done }
 
     Stage _stage = Stage.Welcome;
     string _installDir = Installer.DefaultDir;
-    bool _uninstall = App.UninstallMode;
+    readonly bool _uninstall;
+    readonly bool _silent;
 
-    public SetupWindow()
+    /// <summary>Código de saída para o modo silencioso (0 = ok).</summary>
+    public int ExitCode { get; private set; }
+
+    public SetupWindow(bool uninstall, bool silent)
     {
+        _uninstall = uninstall;
+        _silent = silent;
         InitializeComponent();
         VersionText.Text = "v" + Installer.Version;
+        if (Installer.ReadInstallDir() is { } dir) _installDir = dir;
         if (_uninstall)
         {
-            if (Installer.ReadInstallDir() is { } dir) _installDir = dir;
             WelcomeTitle.Text = "Desinstalar";
-            WelcomeSub.Text = "O DeepUninstaller será removido deste computador.";
+            WelcomeSub.Text = "O DeepUninstaller será removido deste computador. Os bloqueios de processos feitos por ele serão desfeitos.";
             InstallOptions.Visibility = Visibility.Collapsed;
             UninstallOptions.Visibility = Visibility.Visible;
             MainBtn.Content = "Desinstalar";
         }
-        else
-        {
-            if (Installer.ReadInstallDir() is { } dir) _installDir = dir;
-            PathText.Text = _installDir;
-        }
-        Loaded += (_, _) => { if (App.Silent) Main_Click(this, new RoutedEventArgs()); };
+        else PathText.Text = _installDir;
+        if (_silent) { ShowActivated = false; WindowState = WindowState.Minimized; }
+        Loaded += (_, _) => { if (_silent) Main_Click(this, new RoutedEventArgs()); };
     }
 
     void Drag(object s, MouseButtonEventArgs e)
@@ -85,9 +89,9 @@ public partial class SetupWindow : Window
             if (_uninstall)
             {
                 bool purge = PurgeCheck.IsChecked == true;
-                await Task.Run(() => Installer.Uninstall(_installDir, purge, progress));
+                var warnings = await Task.Run(() => Installer.Uninstall(_installDir, purge, progress));
                 DoneTitle.Text = "Removido";
-                DoneSub.Text = "O DeepUninstaller foi desinstalado com sucesso.";
+                DoneSub.Text = "O DeepUninstaller foi desinstalado com sucesso." + (warnings.Count > 0 ? "\n\n" + string.Join("\n", warnings) : "");
                 LaunchCheck.Visibility = Visibility.Collapsed;
             }
             else
@@ -103,10 +107,11 @@ public partial class SetupWindow : Window
             MainBtn.Content = "Concluir";
             MainBtn.IsEnabled = true;
             CloseBtn.Opacity = 1;
-            if (App.Silent) Close();
+            if (_silent) Close();
         }
         catch (Exception ex)
         {
+            Log.Error(_uninstall ? "Falha ao desinstalar" : "Falha ao instalar", ex);
             _stage = Stage.Welcome;
             CloseBtn.Opacity = 1;
             PageProgress.Visibility = Visibility.Collapsed;
@@ -115,7 +120,7 @@ public partial class SetupWindow : Window
             ErrorText.Visibility = Visibility.Visible;
             MainBtn.IsEnabled = true;
             MainBtn.Content = "Tentar novamente";
-            if (App.Silent) Environment.Exit(1);
+            if (_silent) { ExitCode = 1; Close(); }
         }
     }
 }

@@ -497,12 +497,39 @@ public static class QuarantineManager
         catch (Exception ex) { Log.Swallowed(ex); }
     }
 
+    /// <summary>
+    /// Apaga a pasta e tudo dentro dela, SEM nunca entrar em junções/links simbólicos: o link é removido, o destino
+    /// (que pode ser uma pasta de verdade em outro lugar) fica intacto, inclusive os atributos dos arquivos.
+    /// </summary>
     public static void ForceDelete(string dir)
     {
-        // Não entra em junções/links: só tira o "somente leitura" do que é da quarentena de fato.
-        foreach (var f in Directory.EnumerateFiles(dir, "*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint }))
-            try { File.SetAttributes(f, FileAttributes.Normal); } catch (Exception ex) { Log.Swallowed(ex); }
-        Directory.Delete(dir, true);
+        var attrs = File.GetAttributes(dir);
+        if (attrs.HasFlag(FileAttributes.ReparsePoint)) { RemoveLink(dir); return; }
+        foreach (var entry in Directory.EnumerateFileSystemEntries(dir, "*", new EnumerationOptions { IgnoreInaccessible = false, AttributesToSkip = 0 }))
+        {
+            var a = File.GetAttributes(entry);
+            if (a.HasFlag(FileAttributes.Directory))
+            {
+                if (a.HasFlag(FileAttributes.ReparsePoint)) RemoveLink(entry);
+                else ForceDelete(entry);
+            }
+            else
+            {
+                if ((a & (FileAttributes.ReadOnly | FileAttributes.Hidden | FileAttributes.System)) != 0 && !a.HasFlag(FileAttributes.ReparsePoint))
+                    File.SetAttributes(entry, FileAttributes.Normal);
+                File.Delete(entry); // um link simbólico para arquivo é apagado como link
+            }
+        }
+        if ((attrs & (FileAttributes.ReadOnly | FileAttributes.System)) != 0) File.SetAttributes(dir, FileAttributes.Directory);
+        Directory.Delete(dir, recursive: false);
+    }
+
+    /// <summary>Remove só a junção/link (RemoveDirectory não segue o destino e não exige administrador).</summary>
+    private static void RemoveLink(string path)
+    {
+        var a = File.GetAttributes(path);
+        if (a.HasFlag(FileAttributes.ReadOnly)) File.SetAttributes(path, a & ~FileAttributes.ReadOnly);
+        Directory.Delete(path, recursive: false);
     }
 
     public static int AutoPurge(int days)

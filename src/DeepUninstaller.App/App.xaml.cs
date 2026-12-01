@@ -1,10 +1,19 @@
-﻿using System.Security.Principal;
-using DeepUninstaller.Core.Util;
+using System.Runtime.InteropServices;
+using System.Security.Principal;
 using System.Windows;
+using DeepUninstaller.App.Setup;
 using DeepUninstaller.Core.Actions;
+using DeepUninstaller.Core.Util;
 
 namespace DeepUninstaller.App;
 
+/// <summary>
+/// Um executável, quatro modos:
+///   DeepUninstaller.exe                          janela principal
+///   DeepUninstaller-Setup.exe  (ou --install)    instalador
+///   DeepUninstaller.exe --uninstall [--silent]   desinstala o próprio DeepUninstaller
+///   DeepUninstaller.exe --remove "Nome" [...]    remove um programa sem janela (scripts) — veja HeadlessRemoval.Usage
+/// </summary>
 public partial class App : Application
 {
     public static AppSettings Settings { get; private set; } = new();
@@ -18,17 +27,17 @@ public partial class App : Application
         }
     }
 
-    public static string CrashLog => System.IO.Path.Combine(DeepUninstaller.Core.Util.KnownDirs.DataRoot, "erros.log");
+    /// <summary>Arquivo de log do dia (erros inesperados também vão para lá).</summary>
+    public static string CrashLog => System.IO.Path.Combine(Log.Folder, $"{DateTime.Now:yyyy-MM-dd}.log");
 
-    public static void LogCrash(Exception? ex)
-    {
-        try { System.IO.File.AppendAllText(CrashLog, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {ex}\r\n\r\n"); } catch (Exception swallowed) { Log.Swallowed(swallowed); }
-    }
+    public static void LogCrash(Exception? ex) => Log.Error("Erro inesperado", ex);
 
-    protected override void OnStartup(StartupEventArgs e)
+    private static bool HasArg(StartupEventArgs e, params string[] names) =>
+        e.Args.Any(a => names.Any(n => a.Equals(n, StringComparison.OrdinalIgnoreCase)));
+
+    protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
-        Settings = AppSettings.Load();
         DispatcherUnhandledException += (_, ex) =>
         {
             LogCrash(ex.Exception);
@@ -37,7 +46,51 @@ public partial class App : Application
         };
         AppDomain.CurrentDomain.UnhandledException += (_, ex) => LogCrash(ex.ExceptionObject as Exception);
         TaskScheduler.UnobservedTaskException += (_, ex) => { LogCrash(ex.Exception); ex.SetObserved(); };
+
+        var silent = HasArg(e, "--silent", "/S", "/silent");
+        var exeName = System.IO.Path.GetFileNameWithoutExtension(Environment.ProcessPath ?? "");
+
+        // ── remoção sem janela ──
+        if (HasArg(e, "--remove", "/remove"))
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            AttachConsole(ATTACH_PARENT_PROCESS);
+            var output = Console.Out;
+            var opts = HeadlessRemoval.Parse(e.Args);
+            if (opts is null) { output.WriteLine(HeadlessRemoval.Usage); Shutdown(HeadlessRemoval.ExitError); return; }
+            var code = await HeadlessRemoval.RunAsync(opts, output);
+            output.Flush();
+            Shutdown(code);
+            return;
+        }
+
+        // ── desinstalar / instalar o próprio DeepUninstaller ──
+        var uninstall = HasArg(e, "--uninstall", "/uninstall") || exeName.Equals("Uninstall", StringComparison.OrdinalIgnoreCase);
+        var install = !uninstall && (HasArg(e, "--install", "/install") || exeName.Contains("Setup", StringComparison.OrdinalIgnoreCase));
+        if (uninstall || install)
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            var w = new SetupWindow(uninstall, silent);
+            w.Closed += (_, _) => Shutdown(w.ExitCode);
+            w.Show();
+            return;
+        }
+
+        // ── janela principal ──
+        Settings = AppSettings.Load();
+        Log.Cleanup();
         // Limpa sessões antigas da quarentena em segundo plano.
-        _ = Task.Run(() => { try { QuarantineManager.AutoPurge(Settings.AutoPurgeDays); } catch (Exception swallowed) { Log.Swallowed(swallowed); } });
+        _ = Task.Run(() => { try { QuarantineManager.AutoPurge(Settings.AutoPurgeDays); } catch (Exception ex) { Log.Warn("Limpeza automática da quarentena falhou", ex); } });
+        new MainWindow().Show();
     }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        if (Log.SwallowedCount > 0) Log.Info($"Encerrando. {Log.SwallowedCount} erro(s) ignorado(s) nesta execução (defina DEEPUNINSTALLER_VERBOSE=1 para ver cada um).");
+        base.OnExit(e);
+    }
+
+    private const int ATTACH_PARENT_PROCESS = -1;
+    [DllImport("kernel32.dll")]
+    private static extern bool AttachConsole(int processId);
 }

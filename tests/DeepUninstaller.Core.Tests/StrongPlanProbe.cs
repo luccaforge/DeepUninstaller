@@ -9,9 +9,13 @@ public class StrongPlanProbe
     private readonly ITestOutputHelper _out;
     public StrongPlanProbe(ITestOutputHelper o) => _out = o;
 
+    /// <summary>Depende do Windows desta máquina (SearchHost/WebView2 instalados): é de integração, não roda no CI.</summary>
     [Fact]
+    [Trait("Category", "Integration")]
     public void SearchHostWebViewGetsStrongPlanAndIsDetectedRunning()
     {
+        var searchHost = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), @"SystemApps\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\SearchHost.exe");
+        if (!File.Exists(searchHost)) return; // máquina sem a Pesquisa do Windows 11: nada a verificar
         var rec = new BlockedProcess { Name = "WebView2 de SearchHost", ExeName = "msedgewebview2.exe",
             ExePath = @"C:\Program Files (x86)\Microsoft\EdgeWebView\Application\157.0.4341.60\msedgewebview2.exe" };
         _out.WriteLine("rodando: " + ProcessBlocker.IsRunning(rec));

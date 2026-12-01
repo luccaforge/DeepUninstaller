@@ -5,6 +5,7 @@
 //   orphans         -> procura sobras de programas já desinstalados
 //   online <filtro> -> consulta a internet (lista de saves, Wikidata, ícone) para o programa
 //   selftest        -> teste de ponta a ponta com programas falsos
+//   remove "Nome" [--apply] [...] -> mesma remoção sem janela do DeepUninstaller.exe --remove (simulação sem --apply)
 using System.Text;
 using DeepUninstaller.Core.Actions;
 using DeepUninstaller.Core.Inventory;
@@ -19,6 +20,12 @@ using DeepUninstaller.Core.Util;
 Console.OutputEncoding = Encoding.UTF8;
 var cmd = args.FirstOrDefault() ?? "list";
 if (cmd == "selftest") return await SelfTest.Run();
+if (cmd == "remove")
+{
+    var opts = HeadlessRemoval.Parse(new[] { "--remove" }.Concat(args.Skip(1)).ToArray());
+    if (opts is null) { Console.WriteLine(HeadlessRemoval.Usage); return 1; }
+    return await HeadlessRemoval.RunAsync(opts, Console.Out);
+}
 var filter = string.Join(' ', args.Skip(1));
 
 if (cmd == "procs")

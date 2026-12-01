@@ -71,7 +71,7 @@
                             <TextBlock Text="Quarentena" Margin="12,0,0,0" FontSize="14" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
                         </DockPanel>
                     </RadioButton>
-                    <RadioButton x:Name="NavMonitor" Style="{StaticResource NavItem}" GroupName="nav" Checked="Nav_Checked" ToolTip="Registre o que um instalador cria, para remover com 100% de certeza depois">
+                    <RadioButton x:Name="NavMonitor" Style="{StaticResource NavItem}" GroupName="nav" Checked="Nav_Checked" ToolTip="Registre o que um instalador cria, para remover com muito mais precisão depois">
                         <DockPanel>
                             <TextBlock Text="&#xE7B3;" Style="{StaticResource Glyph}" FontSize="16" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
                             <Ellipse x:Name="MonitorDot" DockPanel.Dock="Right" Width="8" Height="8" Fill="{StaticResource SafeBrush}" Visibility="Collapsed" ToolTip="Monitorando uma instalação agora"/>
@@ -595,6 +595,12 @@
                 </Grid>
 
                 <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
+                    <Button Click="QHistory_Click" ToolTip="O que foi removido, restaurado ou excluído e quando">
+                        <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE81C;" Style="{StaticResource Glyph}" Margin="0,0,8,0"/><TextBlock Text="Histórico"/></StackPanel>
+                    </Button>
+                    <Button Click="QLogs_Click" ToolTip="Registros técnicos (para investigar problemas)">
+                        <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE9F9;" Style="{StaticResource Glyph}" Margin="0,0,8,0"/><TextBlock Text="Logs"/></StackPanel>
+                    </Button>
                     <Button Click="QOpen_Click">
                         <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE838;" Style="{StaticResource Glyph}" Margin="0,0,8,0"/><TextBlock Text="Abrir pasta"/></StackPanel>
                     </Button>
@@ -695,7 +701,7 @@
                 <StackPanel Margin="0,4,0,18">
                     <TextBlock Text="Monitor de instalação" Style="{StaticResource H1}"/>
                     <TextBlock Style="{StaticResource Muted}" Margin="0,2,0,0" FontSize="13.5" MaxWidth="820" HorizontalAlignment="Left"
-                               Text="O DeepUninstaller percebe sozinho quando você instala um programa e registra tudo o que ele cria. Na hora de remover, ele saberá exatamente o que apagar — com 100% de certeza."/>
+                               Text="O DeepUninstaller percebe sozinho quando você instala um programa e registra o que apareceu no sistema durante a instalação. Na hora de remover, esse rastro é a evidência mais forte que existe. Feche outros programas enquanto instala: o que eles criarem no mesmo intervalo também entra no rastro (por isso os itens continuam passando pela revisão)."/>
                 </StackPanel>
 
                 <Border Grid.Row="1" CornerRadius="14" Padding="24" Background="{StaticResource HeroGradient}" BorderBrush="{StaticResource Line}" BorderThickness="1">

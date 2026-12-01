@@ -42,19 +42,19 @@ public partial class MainWindow
             if (doable.Count == 0)
             {
                 Dialog.Info(this, "Nada para desativar",
-                    string.Join("\n\n", plans.Select(p => $"{p.Group.Name}: {string.Join(" ", p.Notes)}")), DialogKind.Warning);
+                    string.Join("\n\n", plans.Select(p => $"{p.Name}: {string.Join(" ", p.Notes)}")), DialogKind.Warning);
                 return;
             }
 
             var sb = new System.Text.StringBuilder("Vou mudar estas configurações do Windows:\n");
             foreach (var p in doable)
             {
-                sb.Append($"\n{p.Group.Name}\n");
+                sb.Append($"\n{p.Name}\n");
                 foreach (var c in p.Changes) sb.Append($"  • {c.Title}\n");
             }
             var notes = doable.SelectMany(p => p.Notes).Distinct().ToList();
             if (notes.Count > 0) sb.Append("\n" + string.Join("\n", notes) + "\n");
-            if (skipped.Count > 0) sb.Append($"\nSem nada para desativar (só serão encerrados): {string.Join(", ", skipped.Select(p => p.Group.Name))}.\n");
+            if (skipped.Count > 0) sb.Append($"\nSem nada para desativar (só serão encerrados): {string.Join(", ", skipped.Select(p => p.Name))}.\n");
             sb.Append("\nAs mudanças continuam valendo mesmo com o DeepUninstaller fechado. Para desfazer, use “Processos bloqueados”.");
             var msg = sb.ToString();
 

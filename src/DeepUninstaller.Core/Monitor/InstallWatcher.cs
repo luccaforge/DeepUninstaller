@@ -84,6 +84,10 @@ public sealed class InstallWatcher : IDisposable
     private DateTime _startedUtc;
     private int _quiet;
     private bool _finishing;
+    // Aviso instantâneo de "processo abriu" (WMI). Sem ele, o instalador só era percebido no próximo ciclo
+    // de 3 s — e o que ele criasse nesse intervalo ficava fora do rastro.
+    private System.Management.ManagementEventWatcher? _startTrace;
+    private readonly SemaphoreSlim _wake = new(0);
 
     public InstallWatcher(Func<bool> enabled) { _enabled = enabled; }
 
@@ -99,15 +103,42 @@ public sealed class InstallWatcher : IDisposable
     {
         // Sobra de uma captura automática interrompida (app fechado no meio): não vale mais.
         if (InstallMonitor.PendingAuto) InstallMonitor.CancelPending();
+        try
+        {
+            _startTrace = new System.Management.ManagementEventWatcher(
+                new System.Management.WqlEventQuery("SELECT ProcessName FROM Win32_ProcessStartTrace"));
+            _startTrace.EventArrived += (_, e) =>
+            {
+                try
+                {
+                    var name = e.NewEvent["ProcessName"] as string;
+                    if (!IsCapturing && name != null && LooksLikeInstaller(name)) _wake.Release();
+                }
+                catch (Exception ex) { Log.Swallowed(ex); }
+            };
+            _startTrace.Start();
+        }
+        catch (Exception ex)
+        {
+            // Precisa de administrador; sem ele, fica só a verificação a cada 3 s.
+            Log.Warn("Aviso instantâneo de processos indisponível; usando verificação periódica", ex);
+            _startTrace = null;
+        }
         _ = Task.Run(Loop);
     }
+
+    /// <summary>Filtro rápido só pelo nome (a confirmação com caminho e linha de comando vem no Scan).</summary>
+    internal static bool LooksLikeInstaller(string name) =>
+        InstallerDetector.IsInstaller(name, null, null)
+        || name.StartsWith("msiexec", StringComparison.OrdinalIgnoreCase)
+        || name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase);
 
     private async Task Loop()
     {
         var ct = _cts.Token;
         while (!ct.IsCancellationRequested)
         {
-            try { await Task.Delay(PollMs, ct); } catch { return; }
+            try { await _wake.WaitAsync(PollMs, ct); } catch { return; }
             try
             {
                 if (!IsCapturing && !_enabled()) continue;
@@ -199,5 +230,10 @@ public sealed class InstallWatcher : IDisposable
         return found;
     }
 
-    public void Dispose() { _cts.Cancel(); _cts.Dispose(); }
+    public void Dispose()
+    {
+        try { _startTrace?.Stop(); _startTrace?.Dispose(); } catch (Exception ex) { Log.Swallowed(ex); }
+        _cts.Cancel();
+        _cts.Dispose();
+    }
 }

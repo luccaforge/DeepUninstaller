@@ -292,6 +292,7 @@ public partial class MainWindow
             App.LogCrash(ex);
             ProcStatus.Text = "Erro ao encerrar: " + ex.Message;
             _procClosing = false;
+            ProcCloseBtn.IsEnabled = true;
             return;
         }
 

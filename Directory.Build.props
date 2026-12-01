@@ -1,0 +1,14 @@
+<Project>
+  <!-- Configurações comuns a todos os projetos. A versão do programa fica SÓ aqui. -->
+  <PropertyGroup>
+    <Version>1.1.0</Version>
+    <Product>DeepUninstaller</Product>
+    <Authors>Lucca Dev</Authors>
+    <Copyright>© Lucca Dev</Copyright>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+</Project>

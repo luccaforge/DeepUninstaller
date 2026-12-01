@@ -1,0 +1,46 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Restaurar
+        run: dotnet restore DeepUninstaller.sln
+
+      - name: Compilar
+        run: dotnet build DeepUninstaller.sln -c Release --no-restore -warnaserror
+
+      # Testes "Integration" dependem do Windows de uma máquina específica (SearchHost, Steam...) e ficam de fora.
+      - name: Testes
+        run: dotnet test tests/DeepUninstaller.Core.Tests -c Release --no-build --filter "Category!=Integration" --logger trx --results-directory TestResults
+
+      - name: Resultado dos testes
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: testes
+          path: TestResults
+
+      - name: Gerar o instalador
+        if: github.event_name != 'pull_request'
+        shell: pwsh
+        run: ./tools/build-installer.ps1 -SkipTests
+
+      - name: Publicar o instalador
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: DeepUninstaller-Setup
+          path: dist/DeepUninstaller-Setup.exe

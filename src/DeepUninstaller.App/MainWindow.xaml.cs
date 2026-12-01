@@ -554,12 +554,16 @@ public partial class MainWindow : Window
 
         // Última checagem, agora: o que estava livre no escaneamento pode ter sido aberto depois.
         FolderReviewBtn.IsEnabled = false;
-        var inUse = await Task.Run(() =>
+        List<(FolderRow row, List<string> why)> inUse;
+        try
         {
-            var running = UsageAnalyzer.RunningImagesNow();
-            return marked.Select(r => (row: r, why: UsageAnalyzer.InUseRightNow(r.FullPath, running))).Where(x => x.why.Count > 0).ToList();
-        });
-        FolderReviewBtn.IsEnabled = true;
+            inUse = await Task.Run(() =>
+            {
+                var running = UsageAnalyzer.RunningImagesNow();
+                return marked.Select(r => (row: r, why: UsageAnalyzer.InUseRightNow(r.FullPath, running))).Where(x => x.why.Count > 0).ToList();
+            });
+        }
+        finally { FolderReviewBtn.IsEnabled = true; }
         if (inUse.Count > 0)
         {
             foreach (var (row, _) in inUse) row.IsChecked = false;
@@ -653,6 +657,19 @@ public partial class MainWindow : Window
         Process.Start(new ProcessStartInfo("explorer.exe", $"\"{folder}\"") { UseShellExecute = true });
     }
 
+    private void QHistory_Click(object sender, RoutedEventArgs e)
+    {
+        var file = QuarantineManager.HistoryFile;
+        if (!System.IO.File.Exists(file)) { Dialog.Info(this, "Histórico vazio", "Nada foi removido ou restaurado ainda."); return; }
+        Process.Start(new ProcessStartInfo(file) { UseShellExecute = true });
+    }
+
+    private void QLogs_Click(object sender, RoutedEventArgs e)
+    {
+        var dir = KnownDirs.Ensure(DeepUninstaller.Core.Util.Log.Folder);
+        Process.Start(new ProcessStartInfo("explorer.exe", $"\"{dir}\"") { UseShellExecute = true });
+    }
+
     private async void QRestore_Click(object sender, RoutedEventArgs e)
     {
         var targets = TargetSessions();
@@ -660,9 +677,10 @@ public partial class MainWindow : Window
         var items = targets.Sum(s => s.DoneCount);
         var what = targets.Count == 1 ? $"“{targets[0].AppName}”" : $"{targets.Count} remoções";
         if (!Dialog.Confirm(this, "Restaurar?", $"Os {items} item(ns) de {what} voltarão para os locais originais (arquivos, pastas e registro).", "Restaurar")) return;
+        List<string> errors;
         IsEnabled = false;
-        var errors = await Task.Run(() => targets.SelectMany(t => QuarantineManager.Restore(t)).ToList());
-        IsEnabled = true;
+        try { errors = await Task.Run(() => targets.SelectMany(t => QuarantineManager.Restore(t)).ToList()); }
+        finally { IsEnabled = true; }
         LoadSessions();
         await LoadAppsAsync();
         if (errors.Count == 0) Dialog.Info(this, "Restaurado", targets.Count == 1 ? $"“{targets[0].AppName}” voltou ao que era antes." : $"{targets.Count} remoções voltaram ao que eram antes.", DialogKind.Success);

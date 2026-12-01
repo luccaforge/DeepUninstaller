@@ -367,7 +367,7 @@ public class PortableTests
     }
 
     [Fact]
-    public void PortableAppIsRemovedWithItsFolderAndNeverNeedsAnUninstaller()
+    public async Task PortableAppIsRemovedWithItsFolderAndNeverNeedsAnUninstaller()
     {
         var root = Tmp();
         try
@@ -376,14 +376,14 @@ public class PortableTests
             var app = new InstalledApp { Id = "p", Name = "MeuSolto", Source = AppSource.Portatil, InstallLocation = Path.Combine(root, "MeuSolto"), MainExePath = Path.Combine(root, "MeuSolto", "MeuSolto.exe") };
             Assert.False(DeepUninstaller.Core.Actions.NativeUninstaller.HasNativeUninstaller(app));
             var ev = EvidenceBuilder.Build(app, new List<InstalledApp>());
-            var findings = ScanEngine.RunAsync(ev).GetAwaiter().GetResult();
+            var findings = await ScanEngine.RunAsync(ev);
             Assert.Contains(findings, f => f.Kind == FindingKind.Directory && f.Path == Path.Combine(root, "MeuSolto") && f.Category == FindingCategory.InstallFolder);
         }
         finally { Directory.Delete(root, true); }
     }
 
     [Fact]
-    public void SingleExeWithoutFolderBecomesAFileFinding()
+    public async Task SingleExeWithoutFolderBecomesAFileFinding()
     {
         var root = Tmp();
         try
@@ -394,7 +394,7 @@ public class PortableTests
             var ev = EvidenceBuilder.Build(app, new List<InstalledApp>());
             Assert.Contains(exe, ev.ExtraFiles);
             Assert.True(ev.References($"\"{exe}\" --tray"));
-            var findings = ScanEngine.RunAsync(ev).GetAwaiter().GetResult();
+            var findings = await ScanEngine.RunAsync(ev);
             Assert.Contains(findings, f => f.Kind == FindingKind.File && f.Path == exe);
         }
         finally { Directory.Delete(root, true); }
