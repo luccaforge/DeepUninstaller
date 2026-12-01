@@ -2,6 +2,8 @@
 
 Desinstalador profundo para Windows (C# .NET 10 + WPF). Ele roda o desinstalador oficial e depois procura tudo o que sobrou: AppData (Local, Roaming e LocalLow), ProgramData, Documentos, Jogos Salvos, Program Files, registro, serviços, tarefas agendadas, atalhos e conteúdo de loja (Workshop, shader cache, userdata da Steam, manifests da Epic, GOG e Ubisoft).
 
+Baixe o instalador e veja a página do projeto: https://luccaforge.github.io/DeepUninstaller/
+
 ## Executável
 `dist\DeepUninstaller-Setup.exe` (gerado por `tools\build-installer.ps1`) é o instalador. Ele é o próprio programa: ao ser aberto, mostra a tela de instalação e se copia para a pasta escolhida como `DeepUninstaller.exe`. O mesmo executável também desinstala o DeepUninstaller (`--uninstall`), então só existe um runtime .NET embutido.
 

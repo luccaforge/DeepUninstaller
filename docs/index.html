@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DeepUninstaller — Desinstalador profundo para Windows</title>
+<meta name="description" content="Desinstala o programa e depois encontra tudo o que sobrou: AppData, registro, serviços, tarefas e arquivos de launchers. Com simulação e quarentena restaurável.">
+<link rel="icon" href="favicon.ico">
+<style>
+:root{--bg:#0d1117;--card:#161b22;--line:#262d38;--txt:#e6edf3;--mut:#8b949e;--acc:#3b9eff;--acc2:#2b7fd6;--ok:#3fb950}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--txt);font:16px/1.6 "Segoe UI",system-ui,sans-serif}
+a{color:var(--acc);text-decoration:none}
+.wrap{max-width:1000px;margin:0 auto;padding:0 24px}
+nav{display:flex;align-items:center;justify-content:space-between;padding:20px 0}
+nav .brand{display:flex;align-items:center;gap:10px;font-weight:600;color:var(--txt)}
+nav img{width:32px;height:32px}
+nav .links{display:flex;gap:22px;font-size:14px}
+nav .links a{color:var(--mut)}nav .links a:hover{color:var(--txt)}
+.hero{text-align:center;padding:64px 0 48px}
+.hero img{width:96px;height:96px;margin-bottom:20px}
+h1{font-size:clamp(32px,6vw,52px);line-height:1.15;margin:0 0 16px;letter-spacing:-.02em}
+h1 span{color:var(--acc)}
+.hero p{color:var(--mut);font-size:18px;max-width:640px;margin:0 auto 32px}
+.btn{display:inline-block;background:var(--acc);color:#04111f;font-weight:600;padding:14px 28px;border-radius:10px;font-size:17px;transition:.15s}
+.btn:hover{background:#63b3ff;transform:translateY(-1px)}
+.btn.ghost{background:transparent;color:var(--txt);border:1px solid var(--line);margin-left:10px}
+.btn.ghost:hover{border-color:var(--mut);background:transparent}
+.meta{margin-top:16px;color:var(--mut);font-size:13px}
+section{padding:56px 0;border-top:1px solid var(--line)}
+h2{font-size:28px;margin:0 0 8px;letter-spacing:-.01em}
+.sub{color:var(--mut);margin:0 0 32px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:22px}
+.card h3{margin:0 0 6px;font-size:17px}
+.card p{margin:0;color:var(--mut);font-size:15px}
+.steps{counter-reset:s;display:grid;gap:16px}
+.step{display:flex;gap:16px;align-items:flex-start}
+.step:before{counter-increment:s;content:counter(s);flex:none;width:34px;height:34px;border-radius:50%;background:var(--card);border:1px solid var(--acc);color:var(--acc);display:grid;place-items:center;font-weight:600}
+.step b{display:block}.step span{color:var(--mut);font-size:15px}
+.risk{display:flex;flex-wrap:wrap;gap:10px;margin-top:8px}
+.tag{padding:4px 12px;border-radius:99px;font-size:13px;border:1px solid var(--line);background:var(--card)}
+.tag.s{color:var(--ok);border-color:#265a30}.tag.a{color:#d29922;border-color:#5a4513}.tag.p{color:#f85149;border-color:#5a2420}.tag.b{color:var(--mut)}
+pre{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;overflow:auto;font:14px/1.7 Consolas,monospace;color:#c9d1d9}
+code{font-family:Consolas,monospace}
+.req{color:var(--mut);font-size:15px}
+footer{border-top:1px solid var(--line);padding:32px 0;color:var(--mut);font-size:14px;text-align:center}
+@media(max-width:600px){nav .links{display:none}.btn.ghost{margin:12px 0 0}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav>
+    <a class="brand" href="#"><img src="icon.png" alt="">DeepUninstaller</a>
+    <div class="links"><a href="#recursos">Recursos</a><a href="#seguranca">Segurança</a><a href="#como">Como funciona</a><a href="https://github.com/luccaforge/DeepUninstaller">GitHub</a></div>
+  </nav>
+
+  <header class="hero">
+    <img src="icon.png" alt="Ícone do DeepUninstaller">
+    <h1>Desinstale de verdade.<br><span>Sem deixar rastro.</span></h1>
+    <p>O DeepUninstaller roda o desinstalador oficial e depois caça tudo o que sobrou no seu PC: pastas, registro, serviços, tarefas e arquivos de launchers de jogos.</p>
+    <a class="btn" href="https://github.com/luccaforge/DeepUninstaller/releases/latest/download/DeepUninstaller-Setup.exe">⬇ Baixar para Windows</a>
+    <a class="btn ghost" href="https://github.com/luccaforge/DeepUninstaller">Ver código</a>
+    <div class="meta">Gratuito e de código aberto · Windows 10/11 64 bits · não precisa instalar o .NET</div>
+  </header>
+
+  <section id="recursos">
+    <h2>O que ele encontra</h2>
+    <p class="sub">Depois do desinstalador oficial, a varredura continua onde os programas costumam esquecer lixo.</p>
+    <div class="grid">
+      <div class="card"><h3>Pastas e dados</h3><p>AppData (Local, Roaming e LocalLow), ProgramData, Documentos, Jogos Salvos e Program Files.</p></div>
+      <div class="card"><h3>Registro do Windows</h3><p>Chaves e valores deixados pelo programa, exportados em .reg antes de qualquer remoção.</p></div>
+      <div class="card"><h3>Serviços e tarefas</h3><p>Serviços e tarefas agendadas que continuam rodando mesmo sem o programa.</p></div>
+      <div class="card"><h3>Jogos e launchers</h3><p>Workshop, shader cache e userdata da Steam, além de manifests da Epic, GOG e Ubisoft.</p></div>
+      <div class="card"><h3>Monitor de instalação</h3><p>Percebe quando um instalador abre e compara o sistema antes e depois. O rastro vira a evidência mais forte na hora de remover.</p></div>
+      <div class="card"><h3>Linha de comando</h3><p>Remova programas sem janela, com simulação por padrão, ideal para automatizar.</p></div>
+    </div>
+  </section>
+
+  <section id="seguranca">
+    <h2>Feito para não quebrar nada</h2>
+    <p class="sub">Apagar arquivos errados é o maior risco de um desinstalador. Por isso a segurança vem primeiro.</p>
+    <div class="grid">
+      <div class="card"><h3>Simulação por padrão</h3><p>Primeiro ele mostra o que seria removido, sem alterar nada.</p></div>
+      <div class="card"><h3>Quarentena restaurável</h3><p>Nada é apagado de imediato. Arquivos, chaves, serviços e tarefas podem ser restaurados, até se o PC desligar no meio.</p></div>
+      <div class="card"><h3>Saves protegidos</h3><p>Saves de jogos e itens achados só por semelhança de nome nunca vêm marcados.</p></div>
+      <div class="card"><h3>Pastas do sistema intocadas</h3><p>Pastas do Windows, raízes de launchers e perfis de outros usuários nunca são removidos.</p></div>
+    </div>
+    <p class="sub" style="margin-top:28px">Cada item recebe um nível de risco:</p>
+    <div class="risk"><span class="tag s">Seguro</span><span class="tag a">Atenção</span><span class="tag p">Perigoso (exige desbloqueio)</span><span class="tag b">Bloqueado</span></div>
+  </section>
+
+  <section id="como">
+    <h2>Como funciona</h2>
+    <p class="sub">Quatro passos, nenhum às cegas.</p>
+    <div class="steps">
+      <div class="step"><div><b>Escolha o programa</b><span>Ele lista os programas instalados e também os portáteis.</span></div></div>
+      <div class="step"><div><b>Desinstalador oficial</b><span>Roda primeiro o desinstalador do próprio programa.</span></div></div>
+      <div class="step"><div><b>Varredura profunda</b><span>Procura as sobras e classifica cada uma por risco.</span></div></div>
+      <div class="step"><div><b>Você revisa e remove</b><span>Tudo vai para a quarentena e pode ser restaurado depois.</span></div></div>
+    </div>
+  </section>
+
+  <section id="cli">
+    <h2>Também funciona pelo terminal</h2>
+    <p class="sub">Sem <code>--apply</code>, é só uma simulação.</p>
+<pre>DeepUninstaller.exe --remove "Nome do programa"           <span style="color:#8b949e"># simulação</span>
+DeepUninstaller.exe --remove "Nome do programa" --apply   <span style="color:#8b949e"># remove de verdade</span></pre>
+  </section>
+
+  <section style="text-align:center">
+    <h2>Pronto para uma limpeza de verdade?</h2>
+    <p class="sub">Um único arquivo. Ele instala, atualiza e desinstala.</p>
+    <a class="btn" href="https://github.com/luccaforge/DeepUninstaller/releases/latest/download/DeepUninstaller-Setup.exe">⬇ Baixar DeepUninstaller</a>
+    <p class="req" style="margin-top:16px">Se o SmartScreen avisar, é porque o app ainda não tem assinatura digital. Clique em “Mais informações” e depois em “Executar assim mesmo”. O código-fonte está aberto para você conferir.</p>
+  </section>
+
+  <footer>DeepUninstaller por Lucca Dev · <a href="https://github.com/luccaforge/DeepUninstaller">GitHub</a> · <a href="https://github.com/luccaforge/DeepUninstaller/releases">Todas as versões</a></footer>
+</div>
+</body>
+</html>
