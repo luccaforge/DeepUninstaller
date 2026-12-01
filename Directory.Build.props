@@ -5,7 +5,7 @@
     <Product>DeepUninstaller</Product>
     <Authors>Lucca Dev</Authors>
     <Copyright>© Lucca Dev</Copyright>
-    <TargetFramework>net8.0-windows</TargetFramework>
+    <TargetFramework>net10.0-windows</TargetFramework>
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>

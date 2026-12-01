@@ -1,4 +1,4 @@
-# Gera dist\DeepUninstaller-Setup.exe.
+﻿# Gera dist\DeepUninstaller-Setup.exe.
 # O instalador É o próprio programa: ao ser aberto com "Setup" no nome, ele mostra a tela de instalação e se copia
 # para a pasta escolhida como DeepUninstaller.exe (que também é o desinstalador, com --uninstall).
 # Resultado: um único runtime .NET embutido, em vez de dois (instalador + programa) e um Uninstall.exe gigante.
