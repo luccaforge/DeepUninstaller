@@ -224,12 +224,13 @@ public partial class MainWindow
         var sel = _procRows.Where(r => r.IsChecked).ToList();
         ProcCloseBtn.IsEnabled = sel.Count > 0 && !_procClosing;
         ProcBlockBtn.IsEnabled = sel.Count > 0 && !_procClosing && !_blockBusy;
-        if (sel.Count > 0) ProcStatus.Text = $"{sel.Count} marcado(s) — devolve cerca de {Format.Bytes(sel.Sum(r => r.Memory))} de RAM.";
+        if (sel.Count > 0 && !_procClosing && !_blockBusy) ProcStatus.Text = $"{sel.Count} marcado(s) — devolve cerca de {Format.Bytes(sel.Sum(r => r.Memory))} de RAM.";
     }
 
     private void ProcSuggest_Click(object sender, RoutedEventArgs e)
     {
         foreach (var r in _procRows) r.IsChecked = r.IsSuggested && r.CanClose;
+        if (!_procRows.Any(r => r.IsChecked)) ProcStatus.Text = "Nada a sugerir agora.";
         ProcChipSug.IsChecked = true;   // mostra só as sugeridas para você revisar antes de encerrar
     }
 
@@ -266,23 +267,24 @@ public partial class MainWindow
         if (ProcList.SelectedItem is ProcRow r) await CloseProcsAsync(new List<ProcGroup> { r.G });
     }
 
-    private async Task CloseProcsAsync(List<ProcGroup> targets)
+    /// <param name="confirm">false quando quem chamou já pediu confirmação (ex.: "Bloquear e encerrar").</param>
+    private async Task<CloseResult?> CloseProcsAsync(List<ProcGroup> targets, bool confirm = true)
     {
         targets = targets.Where(g => g.CanClose).ToList();
-        if (_procClosing || targets.Count == 0) return;
+        if (_procClosing || targets.Count == 0) return null;
 
         // Uma única confirmação, e só quando existe risco real de perder trabalho.
         var risky = targets.Where(g => g.HasWindow || g.Verdict == ProcVerdict.Keep).ToList();
-        if (risky.Count > 0)
+        if (confirm && risky.Count > 0)
         {
             var names = string.Join(", ", risky.Take(4).Select(g => g.Name)) + (risky.Count > 4 ? $" e mais {risky.Count - 4}" : "");
             var msg = $"{names}: {(risky.Count == 1 ? "tem janela aberta ou está em uso" : "têm janela aberta ou estão em uso")}. " +
                       "Vou pedir para fechar, e o que não foi salvo pode ser perdido.";
-            if (!Dialog.Confirm(this, "Fechar programas em uso?", msg, "Fechar", kind: DialogKind.Warning)) return;
+            if (!Dialog.Confirm(this, "Fechar programas em uso?", msg, "Fechar", kind: DialogKind.Warning)) return null;
         }
 
         _procClosing = true;
-        ProcCloseBtn.IsEnabled = false;
+        UpdateProcSelection();
         ProcStatus.Text = "Encerrando…";
         bool children = ProcChildrenBox.IsChecked == true;
         CloseResult result;
@@ -292,8 +294,8 @@ public partial class MainWindow
             App.LogCrash(ex);
             ProcStatus.Text = "Erro ao encerrar: " + ex.Message;
             _procClosing = false;
-            ProcCloseBtn.IsEnabled = true;
-            return;
+            UpdateProcSelection();
+            return null;
         }
 
         foreach (var r in _procRows) r.IsChecked = false;
@@ -311,7 +313,9 @@ public partial class MainWindow
                 "Resolva na janela dele; não derrubei o programa à força para não perder o seu trabalho.", DialogKind.Info);
 
         _procClosing = false;
+        UpdateProcSelection();
         await Task.Delay(500);   // dá tempo do Windows devolver a memória antes de ler de novo
         await RefreshProcsAsync();
+        return result;
     }
 }

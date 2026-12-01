@@ -74,13 +74,20 @@ public static class ProcessCloser
         var live = new List<(Process proc, ProcInfo info)>();
         foreach (var info in g.Procs)
         {
-            try
-            {
-                var p = Process.GetProcessById(info.Pid);
-                if (info.StartTime != null && Math.Abs((p.StartTime - info.StartTime.Value).TotalSeconds) > 2) { p.Dispose(); continue; }   // pid reaproveitado: é outro processo
-                live.Add((p, info));
-            }
-            catch { closed++; freed += info.Memory; }   // já tinha saído (ex.: junto com o serviço)
+            Process p;
+            try { p = Process.GetProcessById(info.Pid); }
+            catch (ArgumentException) { closed++; freed += info.Memory; continue; }   // já tinha saído (ex.: junto com o serviço)
+            catch (Exception ex) { result.Failed.Add($"{g.Name} (pid {info.Pid}): {ex.Message}"); continue; }
+
+            // PID reaproveitado: é outro processo, não encosta. Sem acesso à hora de início, não dá para ter certeza:
+            // só segue se o nome bate (antes, "sem acesso" contava como "já fechado" e a RAM aparecia como liberada).
+            DateTime? started = null;
+            try { started = p.StartTime; } catch (Exception swallowed) { Log.Swallowed(swallowed); }
+            bool reused = info.StartTime != null && started != null
+                ? Math.Abs((started.Value - info.StartTime.Value).TotalSeconds) > 2
+                : !SameName(p, info);
+            if (reused) { p.Dispose(); continue; }
+            live.Add((p, info));
         }
 
         bool windowed = g.HasWindow;
@@ -119,5 +126,19 @@ public static class ProcessCloser
         if (pending) result.StillOpen.Add(g.Name);
     }
 
-    private static bool Exited(Process p) { try { return p.HasExited; } catch { return true; } }
+    private static bool Exited(Process p)
+    {
+        try { return p.HasExited; }
+        catch
+        {
+            // Sem acesso ao handle: confere se o PID ainda existe em vez de supor que saiu.
+            try { using var again = Process.GetProcessById(p.Id); return false; } catch { return true; }
+        }
+    }
+
+    private static bool SameName(Process p, ProcInfo info)
+    {
+        try { return string.Equals(p.ProcessName + ".exe", info.Name, StringComparison.OrdinalIgnoreCase) || string.Equals(p.ProcessName, info.Name, StringComparison.OrdinalIgnoreCase); }
+        catch { return false; }
+    }
 }

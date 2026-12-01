@@ -51,7 +51,8 @@ public sealed class ProcessCollector
                 var key = (p.Id, info.StartTime?.Ticks ?? 0);
                 cpuNow[key] = cpuSec;
                 if (_prevCpu.TryGetValue(key, out var before) && cpuSec >= before)
-                    info.CpuPercent = Math.Min(100.0 * Environment.ProcessorCount, (cpuSec - before) / elapsed / Environment.ProcessorCount * 100.0);
+                    // Já dividido pelo número de núcleos: 100% = a CPU inteira (igual ao Gerenciador de Tarefas).
+                    info.CpuPercent = Math.Min(100.0, (cpuSec - before) / elapsed / Environment.ProcessorCount * 100.0);
 
                 if (wmi.TryGetValue(p.Id, out var w)) { info.ParentPid = w.parent; info.ExePath = w.path; info.CommandLine = w.cmd; }
                 if (string.IsNullOrEmpty(info.ExePath) && p.Id > 4) info.ExePath = ImagePath(p.Id);   // serviços protegidos não aparecem no WMI
@@ -238,7 +239,7 @@ public sealed class ProcessCollector
     private static Dictionary<int, WinInfo> EnumerateWindows()
     {
         var map = new Dictionary<int, WinInfo>();
-        GetWindowThreadProcessId(GetForegroundWindow(), out var fgPid);
+        var fg = GetForegroundWindow();
         EnumWindows((h, _) =>
         {
             try
@@ -254,7 +255,7 @@ public sealed class ProcessCollector
                 var title = sb.ToString();
                 if (title == "Program Manager") return true;
                 GetWindowThreadProcessId(h, out var pid);
-                var win = new WinInfo(title, IsIconic(h), pid == fgPid && h == GetForegroundWindow());
+                var win = new WinInfo(title, IsIconic(h), h == fg);
                 // Fica com a janela mais relevante do processo: em primeiro plano > aberta > minimizada.
                 if (!map.TryGetValue((int)pid, out var old) || Rank(win) > Rank(old)) map[(int)pid] = win;
             }
@@ -284,40 +285,24 @@ public sealed class ProcessCollector
 
     // ---------------- Inicialização com o Windows ----------------
 
-    private static readonly (RegistryHive hive, string path)[] RunKeys =
-    {
-        (RegistryHive.LocalMachine, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Run"),
-        (RegistryHive.LocalMachine, @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run"),
-        (RegistryHive.CurrentUser, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Run"),
-    };
-
-    /// <summary>Executável → de onde ele é iniciado sozinho (chave Run ou pasta Inicializar).</summary>
+    /// <summary>
+    /// Executável → de onde ele é iniciado sozinho. Usa a mesma leitura do bloqueador: chaves Run (64 e 32 bits),
+    /// atalhos .lnk da pasta Inicializar, e ignora o que foi desabilitado no Gerenciador de Tarefas.
+    /// </summary>
     internal static Dictionary<string, string> ReadStartupEntries()
     {
         var d = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var (hive, path) in RunKeys)
+        try
         {
-            try
+            foreach (var s in ProcessBlocker.ReadStartupSources())
             {
-                using var k = RegUtil.Open((hive == RegistryHive.CurrentUser ? "HKCU\\" : "HKLM\\") + path);
-                if (k == null) continue;
-                foreach (var name in k.GetValueNames())
-                {
-                    var exe = ExtractExe(k.GetValue(name) as string);
-                    if (exe != null) d.TryAdd(exe, $"{(hive == RegistryHive.CurrentUser ? "Run do usuário" : "Run")}: {name}");
-                }
+                if (s.Disabled || string.IsNullOrEmpty(s.Exe)) continue;
+                string exe;
+                try { exe = Path.GetFullPath(s.Exe); } catch { continue; }
+                d.TryAdd(exe, s.Where == "pasta Inicializar" ? $"pasta Inicializar: {s.Name}" : $"{s.Where}: {s.Name}");
             }
-            catch (Exception swallowed) { Log.Swallowed(swallowed); }
         }
-        foreach (var folder in new[] { KnownDirs.Startup, Environment.GetFolderPath(Environment.SpecialFolder.CommonStartup) })
-        {
-            try
-            {
-                if (!Directory.Exists(folder)) continue;
-                foreach (var f in Directory.EnumerateFiles(folder, "*.exe")) d.TryAdd(f, "Pasta Inicializar");
-            }
-            catch (Exception swallowed) { Log.Swallowed(swallowed); }
-        }
+        catch (Exception swallowed) { Log.Swallowed(swallowed); }
         return d;
     }
 

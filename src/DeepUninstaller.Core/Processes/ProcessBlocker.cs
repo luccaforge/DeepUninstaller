@@ -212,6 +212,23 @@ public static class ProcessBlocker
         return plan;
     }
 
+    /// <summary>Nome da subchave de filtro do IFEO para um caminho (estável: o mesmo caminho dá sempre o mesmo nome).</summary>
+    internal static string IfeoFilterKey(string path)
+    {
+        var hash = System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(path.ToLowerInvariant()));
+        return IfeoFilterName + "_" + Convert.ToHexString(hash, 0, 4);
+    }
+
+    private static bool HasIfeoFilters(RegistryKey exeKey)
+    {
+        foreach (var name in exeKey.GetSubKeyNames())
+        {
+            try { using var sk = exeKey.OpenSubKey(name); if (sk?.GetValue("FilterFullPath") != null) return true; }
+            catch (Exception swallowed) { Log.Swallowed(swallowed); }
+        }
+        return false;
+    }
+
     private static string Sig(BlockChange c) => $"{c.Kind}|{c.Target}|{c.ValueName}";
 
     /// <summary>Bloqueios antigos não guardavam quem abre o processo; o nome do grupo ("WebView2 de SearchHost") diz.</summary>
@@ -237,17 +254,23 @@ public static class ProcessBlocker
 
     // ================= Conferir se segurou =================
 
-    private sealed record LiveProc(int Pid, int ParentPid, string Name, string? Path, string? Cmd);
+    private sealed record LiveProc(int Pid, int ParentPid, string Name, string? Path, string? Cmd, DateTime? CreatedUtc);
 
     private static List<LiveProc> LiveProcesses()
     {
         var list = new List<LiveProc>();
         try
         {
-            using var searcher = new System.Management.ManagementObjectSearcher("SELECT ProcessId, ParentProcessId, Name, ExecutablePath, CommandLine FROM Win32_Process");
+            using var searcher = new System.Management.ManagementObjectSearcher("SELECT ProcessId, ParentProcessId, Name, ExecutablePath, CommandLine, CreationDate FROM Win32_Process");
             foreach (System.Management.ManagementBaseObject o in searcher.Get())
             {
-                try { list.Add(new LiveProc((int)(uint)o["ProcessId"], (int)(uint)o["ParentProcessId"], o["Name"] as string ?? "", o["ExecutablePath"] as string, o["CommandLine"] as string)); }
+                try
+                {
+                    DateTime? created = null;
+                    if (o["CreationDate"] is string cd && cd.Length > 0)
+                        try { created = System.Management.ManagementDateTimeConverter.ToDateTime(cd).ToUniversalTime(); } catch (Exception swallowed) { Log.Swallowed(swallowed); }
+                    list.Add(new LiveProc((int)(uint)o["ProcessId"], (int)(uint)o["ParentProcessId"], o["Name"] as string ?? "", o["ExecutablePath"] as string, o["CommandLine"] as string, created));
+                }
                 catch (Exception swallowed) { Log.Swallowed(swallowed); }
                 finally { o.Dispose(); }
             }
@@ -260,15 +283,22 @@ public static class ProcessBlocker
         LiveProcesses().Where(p => p.Name.Equals(exeName, StringComparison.OrdinalIgnoreCase) && p.Path != null).Select(p => p.Path!).Distinct(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>O processo bloqueado está rodando agora?</summary>
-    public static bool IsRunning(BlockedProcess rec) => IsRunning(rec, LiveProcesses());
+    public static bool IsRunning(BlockedProcess rec) => IsRunning(rec, LiveProcesses(), null);
 
-    private static bool IsRunning(BlockedProcess rec, List<LiveProc> live)
+    /// <summary>
+    /// O processo bloqueado foi ABERTO DE NOVO depois de <paramref name="sinceUtc"/>? Um processo antigo que ainda não
+    /// fechou (ex.: a janela está perguntando se quer salvar) não conta como "reabriu".
+    /// </summary>
+    public static bool ReopenedSince(BlockedProcess rec, DateTime sinceUtc) => IsRunning(rec, LiveProcesses(), sinceUtc);
+
+    private static bool IsRunning(BlockedProcess rec, List<LiveProc> live, DateTime? sinceUtc)
     {
         var exe = rec.WatchExe ?? rec.ExePath;
         var parent = rec.WatchParent ?? InferParent(rec);
-        var byPid = live.ToDictionary(p => p.Pid, p => p);
+        var byPid = live.GroupBy(p => p.Pid).ToDictionary(x => x.Key, x => x.First());
         foreach (var p in live)
         {
+            if (sinceUtc != null && p.CreatedUtc != null && p.CreatedUtc < sinceUtc.Value) continue;
             bool same = exe != null && p.Path != null ? SamePath(p.Path, exe) : p.Name.Equals(rec.ExeName, StringComparison.OrdinalIgnoreCase);
             if (!same) continue;
             if (parent == null) return true;
@@ -310,8 +340,11 @@ public static class ProcessBlocker
         var services = ReadServices();
         var tasks = ReadTasks();
 
-        // 1) O próprio programa
-        AddMechanisms(g.ExePath, g.Services.Select(s => s.Name), startup, services, tasks, Add, plan.Notes, null, allowServices: true);
+        // 1) O próprio programa. Executável compartilhado (powershell, node, svchost...): o caminho sozinho não identifica
+        //    o programa, então só valem inicializações/tarefas com os MESMOS argumentos, e só os serviços que ele hospeda.
+        var shared = IsSharedExe(g.ExeName);
+        var cmdLines = shared ? g.Procs.Select(p => p.CommandLine).Where(c => !string.IsNullOrWhiteSpace(c)).Select(c => c!).ToList() : null;
+        AddMechanisms(g.ExePath, g.Services.Select(s => s.Name), startup, services, tasks, Add, plan.Notes, null, allowServices: true, cmdLines);
         AddStoreApp(g.ExePath, g.Name, Add);
         AddTweaks(g.ExeName, Add, plan.Notes);
 
@@ -321,6 +354,9 @@ public static class ProcessBlocker
         {
             AddTweaks(p.ExeName, Add, plan.Notes);
             if (p.IsSelf || p.Verdict is ProcVerdict.Critical or ProcVerdict.Suspicious) continue;
+            // Explorer, cmd, powershell, componentes do Windows...: abrem de tudo. Desativar a inicialização ou as
+            // tarefas deles atingiria programas que não têm nada a ver com este.
+            if (IsSharedExe(p.ExeName) || IsWindowsPath(p.ExePath)) continue;
             var before = plan.Changes.Count;
             AddMechanisms(p.ExePath, p.Services.Select(s => s.Name), startup, services, tasks, Add, plan.Notes, p.Name,
                 allowServices: !(p.Company?.Contains("Microsoft", StringComparison.OrdinalIgnoreCase) ?? false));
@@ -344,6 +380,11 @@ public static class ProcessBlocker
         return plan;
     }
 
+    internal static bool IsSharedExe(string exeName) => NeverImageBlock.Contains(exeName);
+
+    private static bool IsWindowsPath(string? path) =>
+        path != null && path.StartsWith(Environment.GetFolderPath(Environment.SpecialFolder.Windows) + "\\", StringComparison.OrdinalIgnoreCase);
+
     private static bool CanImageBlock(ProcGroup g)
     {
         if (g.ExePath == null || !File.Exists(g.ExePath)) return false;
@@ -354,23 +395,26 @@ public static class ProcessBlocker
     }
 
     private static void AddMechanisms(string? exe, IEnumerable<string> ownServices, List<StartupSource> startup, List<SvcSource> services,
-        List<TaskSource> tasks, Action<BlockChange> add, List<string> notes, string? via, bool allowServices)
+        List<TaskSource> tasks, Action<BlockChange> add, List<string> notes, string? via, bool allowServices, List<string>? sharedCmdLines = null)
     {
         var suffix = via != null ? $" (abre {via})" : "";
+        bool Match(string? srcExe, string? srcArgs) =>
+            exe != null && SamePath(srcExe, exe) && (sharedCmdLines == null || ArgsMatch(srcArgs, sharedCmdLines));
         if (exe != null)
         {
-            foreach (var s in startup.Where(s => SamePath(s.Exe, exe) && !s.Disabled))
+            foreach (var s in startup.Where(s => Match(s.Exe, s.Args) && !s.Disabled))
                 add(new BlockChange
                 {
                     Kind = BlockKind.RegistryValue, Target = s.ApprovedKey, ValueName = s.Name, ValueKind = "Binary",
                     NewData = DisabledStamp(), Title = $"Não iniciar com o Windows: {s.Name} ({s.Where}){suffix}",
                 });
-            foreach (var t in tasks.Where(t => SamePath(t.Exe, exe)))
+            foreach (var t in tasks.Where(t => Match(t.Exe, t.Args)))
                 add(new BlockChange { Kind = BlockKind.ScheduledTask, Target = t.Path, Title = $"Desativar a tarefa agendada {t.Path}{suffix}" });
         }
         if (!allowServices) return;
         var names = new HashSet<string>(ownServices, StringComparer.OrdinalIgnoreCase);
-        if (exe != null) foreach (var s in services.Where(s => SamePath(s.Exe, exe))) names.Add(s.Name);
+        // svchost hospeda centenas de serviços: procurar "todos os serviços deste executável" desativaria o Windows inteiro.
+        if (exe != null && sharedCmdLines == null) foreach (var s in services.Where(s => SamePath(s.Exe, exe))) names.Add(s.Name);
         foreach (var name in names)
         {
             var s = services.FirstOrDefault(x => x.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
@@ -381,6 +425,26 @@ public static class ProcessBlocker
                 Title = $"Serviço {s.Display}: passar de {(s.Start == 2 ? "automático" : "manual")} para desativado{suffix}",
             });
         }
+    }
+
+    /// <summary>Os argumentos da inicialização/tarefa aparecem na linha de comando do processo? (ex.: o mesmo script .ps1)</summary>
+    internal static bool ArgsMatch(string? args, IEnumerable<string> cmdLines)
+    {
+        var a = NormCmd(args);
+        return a.Length >= 3 && cmdLines.Any(c => NormCmd(c).Contains(a, StringComparison.Ordinal));
+    }
+
+    private static string NormCmd(string? s) => string.IsNullOrWhiteSpace(s) ? ""
+        : System.Text.RegularExpressions.Regex.Replace(UserContext.ExpandForUser(s).Replace("\"", ""), @"\s+", " ").Trim().ToLowerInvariant();
+
+    /// <summary>O que vem depois do executável numa linha de comando.</summary>
+    internal static string? ArgsOf(string? command)
+    {
+        if (string.IsNullOrWhiteSpace(command)) return null;
+        var s = command.Trim();
+        if (s.StartsWith('"')) { var end = s.IndexOf('"', 1); return end > 0 ? s[(end + 1)..].Trim() : null; }
+        var i = s.IndexOf(".exe", StringComparison.OrdinalIgnoreCase);
+        return i > 0 ? s[(i + 4)..].Trim() : null;
     }
 
     /// <summary>App da Loja (pasta WindowsApps): desliga "Permitir que o app rode em segundo plano", o mesmo das Configurações.</summary>
@@ -431,13 +495,7 @@ public static class ProcessBlocker
         // Serviços desativados também são parados agora (o Windows não reinicia um serviço parado de propósito).
         foreach (var c in plan.Changes.Where(c => c.Kind == BlockKind.Service && c.Applied)) ProcUtil.Run("sc.exe", $"stop \"{c.Target}\"", 15000);
         if (plan.Changes.Any(c => c.Applied)) KillPaths(plan.KillPaths);
-        if (plan.Extends != null) Update(rec);
-        else if (rec.Changes.Any(c => c.Applied))
-        {
-            var all = Load();
-            all.Add(rec);
-            Save(all);
-        }
+        if (plan.Extends != null || rec.Changes.Any(c => c.Applied)) Update(rec);
         return rec;
     }
 
@@ -468,10 +526,13 @@ public static class ProcessBlocker
             try { RestoreOne(c); c.Applied = false; c.Error = null; }
             catch (Exception ex) { c.Error = ex.Message; errors.Add($"{c.Title}: {ex.Message}"); }
         }
-        var all = Load();
-        all.RemoveAll(r => r.Id == rec.Id);
-        if (errors.Count > 0) all.Add(rec);
-        Save(all);
+        lock (FileGate)
+        {
+            var all = Load();
+            all.RemoveAll(r => r.Id == rec.Id);
+            if (errors.Count > 0) all.Add(rec);
+            Save(all);
+        }
         return errors;
     }
 
@@ -512,10 +573,12 @@ public static class ProcessBlocker
                 var stub = Path.Combine(Environment.SystemDirectory, "systray.exe");   // sai na hora, sem janela
                 if (!File.Exists(stub)) throw new InvalidOperationException("systray.exe não encontrado no Windows.");
                 var exeKey = $@"{IfeoRoot}\{Path.GetFileName(c.Target)}";
+                // Um filtro por caminho: dois executáveis com o mesmo nome em pastas diferentes não se sobrescrevem.
+                c.ValueName ??= IfeoFilterKey(c.Target);
                 using var k = CreateKey(exeKey);
                 c.PrevUseFilter = k.GetValue("UseFilter") != null;
                 k.SetValue("UseFilter", 1, RegistryValueKind.DWord);
-                using var f = k.CreateSubKey(IfeoFilterName, true);
+                using var f = k.CreateSubKey(c.ValueName, true);
                 f.SetValue("FilterFullPath", c.Target, RegistryValueKind.String);
                 f.SetValue("Debugger", stub, RegistryValueKind.String);
                 break;
@@ -554,8 +617,9 @@ public static class ProcessBlocker
                 var exeKey = $@"{IfeoRoot}\{Path.GetFileName(c.Target)}";
                 using var k = RegUtil.Open(exeKey, writable: true);
                 if (k == null) return;
-                k.DeleteSubKeyTree(IfeoFilterName, false);
-                if (!c.PrevUseFilter) k.DeleteValue("UseFilter", false);
+                k.DeleteSubKeyTree(c.ValueName ?? IfeoFilterName, false);
+                // Só tira o UseFilter quando não sobra nenhum filtro (de outro bloqueio nosso ou de outro programa).
+                if (!HasIfeoFilters(k)) k.DeleteValue("UseFilter", false);
                 // A chave do executável foi criada por nós e ficou vazia: remove.
                 if (k.ValueCount == 0 && k.SubKeyCount == 0)
                 {
@@ -579,7 +643,12 @@ public static class ProcessBlocker
                     using var k = RegUtil.Open(c.Target);
                     var v = k?.GetValue(c.ValueName);
                     if (v == null) return false;
-                    if (c.ValueKind == "Binary") return v is byte[] b && b.Length > 0 && Convert.FromHexString(c.NewData!)[0] == b[0];
+                    if (c.ValueKind == "Binary")
+                    {
+                        var want = Convert.FromHexString(c.NewData!)[0];
+                        // StartupApproved: qualquer primeiro byte ímpar = desabilitado (o Gerenciador de Tarefas usa 03 e 07).
+                        return v is byte[] b && b.Length > 0 && (b[0] == want || ((want & 1) == 1 && (b[0] & 1) == 1));
+                    }
                     return v.ToString() == c.NewData;
                 }
                 case BlockKind.Service:
@@ -591,7 +660,10 @@ public static class ProcessBlocker
                     return ReadTaskEnabled(file) == false;
                 }
                 case BlockKind.ImageBlock:
-                    return RegUtil.Exists($@"{IfeoRoot}\{Path.GetFileName(c.Target)}\{IfeoFilterName}");
+                {
+                    using var f = RegUtil.Open($@"{IfeoRoot}\{Path.GetFileName(c.Target)}\{c.ValueName ?? IfeoFilterName}");
+                    return f != null && f.GetValue("Debugger") != null && SamePath(f.GetValue("FilterFullPath") as string, c.Target);
+                }
             }
         }
         catch (Exception swallowed) { Log.Swallowed(swallowed); }
@@ -604,8 +676,23 @@ public static class ProcessBlocker
     {
         lock (FileGate)
         {
-            try { return File.Exists(StoreFile) ? JsonSerializer.Deserialize<List<BlockedProcess>>(File.ReadAllText(StoreFile)) ?? new() : new(); }
-            catch { return new(); }
+            if (!File.Exists(StoreFile)) return new();
+            try { return JsonSerializer.Deserialize<List<BlockedProcess>>(File.ReadAllText(StoreFile)) ?? new(); }
+            catch (Exception ex)
+            {
+                // Arquivo corrompido: NUNCA devolver lista vazia em silêncio — o próximo Save apagaria o registro de
+                // bloqueios ainda ativos no Windows (IFEO, serviços), e ninguém mais conseguiria desfazê-los.
+                Log.Error("process-quarantine.json corrompido", ex);
+                try { File.Copy(StoreFile, StoreFile + $".corrompido-{DateTime.Now:yyyyMMdd-HHmmss}", overwrite: true); }
+                catch (Exception swallowed) { Log.Swallowed(swallowed); }
+                try
+                {
+                    var bak = StoreFile + ".bak";
+                    if (File.Exists(bak)) return JsonSerializer.Deserialize<List<BlockedProcess>>(File.ReadAllText(bak)) ?? new();
+                }
+                catch (Exception swallowed) { Log.Swallowed(swallowed); }
+                return new();
+            }
         }
     }
 
@@ -617,17 +704,20 @@ public static class ProcessBlocker
         foreach (var r in list)
         {
             foreach (var c in r.Changes) c.StillApplied = !c.Applied || IsApplied(c);
-            r.Running = IsRunning(r, live);
+            r.Running = IsRunning(r, live, null);
         }
         return list.OrderByDescending(r => r.BlockedUtc).ToList();
     }
 
     private static void Update(BlockedProcess rec)
     {
-        var all = Load();
-        var i = all.FindIndex(r => r.Id == rec.Id);
-        if (i >= 0) all[i] = rec; else all.Add(rec);
-        Save(all);
+        lock (FileGate)
+        {
+            var all = Load();
+            var i = all.FindIndex(r => r.Id == rec.Id);
+            if (i >= 0) all[i] = rec; else all.Add(rec);
+            Save(all);
+        }
     }
 
     private static void Save(List<BlockedProcess> all)
@@ -654,11 +744,12 @@ public static class ProcessBlocker
 
     // ================= Leitura do sistema =================
 
-    private sealed record StartupSource(string Name, string? Exe, string ApprovedKey, string Where, bool Disabled);
+    internal sealed record StartupSource(string Name, string? Exe, string? Args, string ApprovedKey, string Where, bool Disabled);
     private sealed record SvcSource(string Name, string Display, string? Exe, int? Start);
-    private sealed record TaskSource(string Path, string? Exe);
+    private sealed record TaskSource(string Path, string? Exe, string? Args);
 
-    private static List<StartupSource> ReadStartupSources()
+    /// <summary>Tudo o que inicia com o Windows (chaves Run e pastas Inicializar), marcando o que foi desabilitado no Gerenciador de Tarefas.</summary>
+    internal static List<StartupSource> ReadStartupSources()
     {
         var list = new List<StartupSource>();
         var runs = new (string run, string approved, string where)[]
@@ -669,10 +760,17 @@ public static class ProcessBlocker
         };
         foreach (var (run, approved, where) in runs)
         {
-            using var k = RegUtil.Open(run);
-            if (k == null) continue;
-            foreach (var name in k.GetValueNames())
-                list.Add(new StartupSource(name, ProcessCollector.ExtractExe(RegUtil.GetString(k, name)), approved, where, IsApprovedDisabled(approved, name)));
+            try
+            {
+                using var k = RegUtil.Open(run);
+                if (k == null) continue;
+                foreach (var name in k.GetValueNames())
+                {
+                    var cmd = RegUtil.GetString(k, name);
+                    list.Add(new StartupSource(name, ProcessCollector.ExtractExe(cmd), ArgsOf(cmd), approved, where, IsApprovedDisabled(approved, name)));
+                }
+            }
+            catch (Exception swallowed) { Log.Swallowed(swallowed); }
         }
         foreach (var (folder, approved) in new[]
                  {
@@ -684,8 +782,9 @@ public static class ProcessBlocker
             foreach (var f in PathUtil.Files(folder))
             {
                 var name = Path.GetFileName(f);
+                if (name.Equals("desktop.ini", StringComparison.OrdinalIgnoreCase)) continue;
                 var exe = f.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) ? ShortcutTarget(f) : f.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? f : null;
-                list.Add(new StartupSource(name, exe, approved, "pasta Inicializar", IsApprovedDisabled(approved, name)));
+                list.Add(new StartupSource(name, exe, null, approved, "pasta Inicializar", IsApprovedDisabled(approved, name)));
             }
         }
         return list;
@@ -693,8 +792,12 @@ public static class ProcessBlocker
 
     private static bool IsApprovedDisabled(string approvedKey, string name)
     {
-        using var k = RegUtil.Open(approvedKey);
-        return k?.GetValue(name) is byte[] { Length: > 0 } b && (b[0] & 1) == 1;
+        try
+        {
+            using var k = RegUtil.Open(approvedKey);
+            return k?.GetValue(name) is byte[] { Length: > 0 } b && (b[0] & 1) == 1;
+        }
+        catch { return false; }
     }
 
     /// <summary>"03 00 00 00" + hora atual: o mesmo formato que o Gerenciador de Tarefas grava ao desabilitar.</summary>
@@ -754,7 +857,8 @@ public static class ProcessBlocker
                 foreach (var cmd in doc.Descendants(ns + "Command"))
                 {
                     var exe = ProcessCollector.ExtractExe(cmd.Value) ?? UserContext.ExpandForUser(cmd.Value.Trim().Trim('"'));
-                    list.Add(new TaskSource(f[KnownDirs.TasksDir.Length..].Replace('/', '\\').EnsureLeadingBackslash(), exe));
+                    var args = cmd.Parent?.Element(ns + "Arguments")?.Value;
+                    list.Add(new TaskSource(f[KnownDirs.TasksDir.Length..].Replace('/', '\\').EnsureLeadingBackslash(), exe, args));
                 }
             }
             catch (Exception swallowed) { Log.Swallowed(swallowed); }

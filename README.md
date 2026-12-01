@@ -5,6 +5,8 @@ Desinstalador profundo para Windows (C# .NET 10 + WPF). Ele roda o desinstalador
 ## Executável
 `dist\DeepUninstaller-Setup.exe` (gerado por `tools\build-installer.ps1`) é o instalador. Ele é o próprio programa: ao ser aberto, mostra a tela de instalação e se copia para a pasta escolhida como `DeepUninstaller.exe`. O mesmo executável também desinstala o DeepUninstaller (`--uninstall`), então só existe um runtime .NET embutido.
 
+Se o DeepUninstaller já estiver instalado, o instalador mostra a versão instalada e um botão **Atualizar** ao lado de **Instalar**. Ele substitui o programa na mesma pasta, com os mesmos atalhos, e mantém as configurações, a quarentena e os bloqueios de processos. Com `--silent`, o instalador atualiza sozinho quando encontra uma instalação.
+
 | Uso | Comando |
 |---|---|
 | Abrir o programa | `DeepUninstaller.exe` |

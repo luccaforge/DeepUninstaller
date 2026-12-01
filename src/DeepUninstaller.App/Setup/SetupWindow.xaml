@@ -42,7 +42,15 @@
                         <TextBlock x:Name="WelcomeSub" Margin="0,6,0,0" Foreground="{StaticResource Muted}" TextWrapping="Wrap"
                                    Text="Remova programas por completo, sem deixar rastros no sistema."/>
 
-                        <StackPanel x:Name="InstallOptions" Margin="0,26,0,0">
+                        <!-- já instalado: mostra a versão e onde está (o botão "Atualizar" aparece no rodapé) -->
+                        <Border x:Name="InstalledInfo" Margin="0,18,0,0" Background="{StaticResource Surface}" CornerRadius="10" Padding="14,10" Visibility="Collapsed">
+                            <StackPanel>
+                                <TextBlock x:Name="InstalledTitle" FontWeight="SemiBold" Foreground="{StaticResource Text}"/>
+                                <TextBlock x:Name="InstalledDetail" Margin="0,3,0,0" FontSize="11.5" Foreground="{StaticResource Muted}" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </Border>
+
+                        <StackPanel x:Name="InstallOptions" Margin="0,22,0,0">
                             <TextBlock Text="LOCAL DE INSTALAÇÃO" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource Faint}"/>
                             <Grid Margin="0,8,0,0">
                                 <Grid.ColumnDefinitions>
@@ -89,7 +97,11 @@
                 <!-- rodapé -->
                 <Grid Grid.Row="2">
                     <TextBlock x:Name="VersionText" Foreground="{StaticResource Faint}" FontSize="11.5" VerticalAlignment="Center"/>
-                    <Button x:Name="MainBtn" Style="{StaticResource PrimaryBtn}" HorizontalAlignment="Right" Content="Instalar" Click="Main_Click"/>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <Button x:Name="MainBtn" Style="{StaticResource PrimaryBtn}" Content="Instalar" Click="Main_Click"/>
+                        <Button x:Name="UpdateBtn" Style="{StaticResource PrimaryBtn}" Content="Atualizar" Margin="10,0,0,0" Click="Update_Click"
+                                Visibility="Collapsed" ToolTip="Substitui a versão instalada por esta, na mesma pasta e com os mesmos atalhos. Configurações, quarentena e bloqueios são mantidos."/>
+                    </StackPanel>
                 </Grid>
             </Grid>
         </Border>

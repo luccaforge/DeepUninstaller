@@ -33,6 +33,7 @@ public static class ProcessAdvisor
         var winDir = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
         var groups = new Dictionary<string, ProcGroup>();
         var groupOf = new Dictionary<int, ProcGroup>();
+        var procOf = new Dictionary<int, ProcInfo>();
 
         // 1) Agrupar processos do mesmo programa
         foreach (var p in snap.Procs)
@@ -41,6 +42,7 @@ public static class ProcessAdvisor
             if (!groups.TryGetValue(key, out var g)) groups[key] = g = new ProcGroup { Key = key };
             g.Procs.Add(p);
             groupOf[p.Pid] = g;
+            procOf[p.Pid] = p;
         }
 
         // 2) Preencher dados de cada grupo
@@ -52,8 +54,8 @@ public static class ProcessAdvisor
         foreach (var g in groups.Values)
         {
             var pids = g.Procs.Select(p => p.Pid).ToHashSet();
-            var root = g.Procs.FirstOrDefault(p => !pids.Contains(p.ParentPid));
-            if (root != null && groupOf.TryGetValue(root.ParentPid, out var parent) && parent != g && root.ParentPid != root.Pid)
+            var root = g.Procs.Where(p => !pids.Contains(p.ParentPid)).OrderBy(p => p.StartTime ?? DateTime.MaxValue).FirstOrDefault();
+            if (root != null && RealParent(root, procOf) && groupOf.TryGetValue(root.ParentPid, out var parent) && parent != g)
             {
                 g.Parent = parent;
                 parent.Children.Add(g);
@@ -103,6 +105,19 @@ public static class ProcessAdvisor
         foreach (var g in groups.Values) WriteTexts(g, kbOf[g]);
 
         return groups.Values.OrderByDescending(g => g.Memory).ToList();
+    }
+
+    /// <summary>
+    /// O ParentPid ainda aponta para quem abriu o processo? O Windows reaproveita PIDs: se o pai original fechou, o mesmo
+    /// número pode ser de um programa que abriu DEPOIS. Sem esta conferência, "fechar também o que ele abriu" derrubaria
+    /// um processo sem relação nenhuma, e o veredito "Manter" se propagaria para o programa errado.
+    /// </summary>
+    internal static bool RealParent(ProcInfo child, IReadOnlyDictionary<int, ProcInfo> procOf)
+    {
+        if (child.ParentPid <= 0 || child.ParentPid == child.Pid) return false;
+        if (!procOf.TryGetValue(child.ParentPid, out var parent)) return false;
+        if (parent.StartTime != null && child.StartTime != null && parent.StartTime > child.StartTime.Value.AddSeconds(1)) return false;
+        return true;
     }
 
     // ---------------- Agrupamento ----------------
@@ -237,7 +252,7 @@ public static class ProcessAdvisor
         // CPU
         if (g.Cpu >= 15) Add($"Está trabalhando agora ({g.Cpu:0}% da CPU).", -35);
         else if (g.Cpu >= 3) Add($"Usando CPU no momento ({g.Cpu:0.#}%).", -15);
-        else if (!g.HasWindow) Add("Parado: praticamente 0% de CPU.", 10);
+        else if (!g.HasWindow && g.Cpu < 0.5) Add("Parado: praticamente 0% de CPU.", 10);
 
         // Conhecimento prévio
         if (kb != null)
@@ -328,7 +343,7 @@ public static class ProcessAdvisor
             why.Add($"Hospeda o serviço '{svc.DisplayName}' ({svc.Name}), início {svc.StartModeLabel}.");
         if (g.Services.Count > 3) why.Add($"…e mais {g.Services.Count - 3} serviço(s).");
         if (g.Parent != null) why.Add($"Foi aberto por {g.Parent.Name}.");
-        else if (g.Services.Count == 0 && g.Procs.Any(p => p.ParentPid > 0 && !g.Procs.Any(q => q.Pid == p.ParentPid))) why.Add("Quem o abriu já foi encerrado; ele continuou rodando sozinho.");
+        else if (g.Services.Count == 0 && g.Procs.Any(p => p.ParentPid > 4 && !g.Procs.Any(q => q.Pid == p.ParentPid))) why.Add("Quem o abriu já foi encerrado; ele continuou rodando sozinho.");
         if (g.StartupEntry != null) why.Add($"Inicia sozinho com o Windows ({g.StartupEntry}).");
         if (g.HasWindow) why.Add($"Você tem uma janela dele aberta: '{Trunc(g.WindowTitle)}'.");
         else if (g.Services.Count == 0) why.Add("Roda escondido, sem nenhuma janela.");
@@ -350,7 +365,10 @@ public static class ProcessAdvisor
             if (g.HasWindow) c.Add($"A janela '{Trunc(g.WindowTitle)}' fecha; o que não foi salvo nela se perde.");
             if (g.Children.Count > 0) c.Add($"O que ele abriu pode fechar ou travar: {Names(g.Children.ToList(), 3)}.");
             if (g.NeededBy.Count > 0) c.Add($"Param junto: {Names(g.NeededBy.ToList(), 3)}.");
-            if (g.Services.Any(x => x.StartMode == "Auto")) c.Add("O Windows costuma reiniciar o serviço sozinho.");
+            // Parado pelo Gerenciador de Serviços, o serviço NÃO reinicia na hora (a recuperação só age quando ele trava);
+            // o de início automático volta na próxima inicialização do Windows.
+            if (g.Services.Any(x => x.StartMode == "Auto")) c.Add("O serviço é parado e volta a rodar na próxima vez que o Windows iniciar.");
+            else if (g.Services.Count > 0) c.Add("O serviço é parado; o Windows o abre de novo quando algum programa precisar dele.");
             if (g.StartupEntry != null) c.Add("Volta no próximo login.");
             if (c.Count == 0) c.Add("Nenhum efeito visível esperado.");
         }

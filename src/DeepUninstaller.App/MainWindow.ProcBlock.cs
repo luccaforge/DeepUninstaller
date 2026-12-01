@@ -72,20 +72,26 @@ public partial class MainWindow
             var ok = recs.Sum(r => r.Changes.Count(c => c.Applied));
             var failed = recs.SelectMany(r => r.Changes).Where(c => c.Error != null).ToList();
 
-            _blockBusy = false;
-            if (ok > 0) await CloseProcsAsync(groups);
-            _blockBusy = true;
             if (ok == 0)
             {
-                ProcStatus.Text = "Não consegui aplicar nenhuma mudança: " + failed.First().Error;
+                ProcStatus.Text = "Não consegui aplicar nenhuma mudança: " + (failed.FirstOrDefault()?.Error ?? "erro desconhecido");
                 return;
             }
 
-            // Confere de verdade: o processo voltou?
+            // Já confirmado acima ("Bloquear e encerrar"): não pergunta de novo.
+            var closeStarted = DateTime.UtcNow;
+            CloseResult? closed;
+            _blockBusy = false;
+            try { closed = await CloseProcsAsync(groups, confirm: false); }
+            finally { _blockBusy = true; }
+
+            // Confere de verdade: o processo voltou? Só conta processo ABERTO DEPOIS do encerramento — o que ficou
+            // aberto esperando "salvar?" não é "reabriu" e não deve levar ao bloqueio forte.
             var applied = recs.Where(r => r.Changes.Any(c => c.Applied)).ToList();
-            var reopened = await CheckReopenedAsync(applied, s => ProcStatus.Text = s);
+            var reopened = await CheckReopenedAsync(applied, closeStarted, s => ProcStatus.Text = s);
             var held = applied.Count - reopened.Count;
             var text = held > 0 ? $"{held} programa(s) bloqueado(s) e encerrado(s); não reabriram." : "";
+            if (closed is { StillOpen.Count: > 0 }) text += $" Ainda aberto(s) esperando você: {string.Join(", ", closed.StillOpen)}.";
             if (failed.Count > 0) text += $" {failed.Count} falha(s) — veja em Processos bloqueados.";
 
             if (reopened.Count > 0) text += " " + await OfferStrongAsync(reopened);
@@ -105,11 +111,11 @@ public partial class MainWindow
         empty.Group != null && empty.Group.WhyHere.Any(w => w.Contains(withChanges.Name, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Espera o Windows ter a chance de reabrir e devolve os que voltaram.</summary>
-    private static async Task<List<BlockedProcess>> CheckReopenedAsync(List<BlockedProcess> recs, Action<string> status)
+    private static async Task<List<BlockedProcess>> CheckReopenedAsync(List<BlockedProcess> recs, DateTime sinceUtc, Action<string> status)
     {
         status("Conferindo se o bloqueio segurou…");
         await Task.Delay(TimeSpan.FromSeconds(8));
-        return await Task.Run(() => recs.Where(ProcessBlocker.IsRunning).ToList());
+        return await Task.Run(() => recs.Where(r => ProcessBlocker.ReopenedSince(r, sinceUtc)).ToList());
     }
 
     /// <summary>Oferece o bloqueio forte para quem reabriu; aplica, confere de novo e devolve o resumo.</summary>
@@ -137,8 +143,9 @@ public partial class MainWindow
         if (!Dialog.Confirm(this, "Aplicar bloqueio forte?", sb.ToString(), "Aplicar bloqueio forte", kind: DialogKind.Warning))
             return $"{names} reabriu (bloqueio forte não aplicado).";
 
+        var since = DateTime.UtcNow;
         var recs = await Task.Run(() => doable.Select(ProcessBlocker.Apply).ToList());
-        var still = await CheckReopenedAsync(recs, s => ProcStatus.Text = s);
+        var still = await CheckReopenedAsync(recs, since, s => ProcStatus.Text = s);
         var errors = doable.SelectMany(p => p.Changes).Where(c => c.Error != null).Select(c => c.Error).ToList();
         if (still.Count == 0) return $"Bloqueio forte aplicado: {names} não reabriu.";
         return $"Mesmo com o bloqueio forte, {string.Join(", ", still.Select(r => r.Name))} ainda reabriu" +
@@ -202,8 +209,10 @@ public partial class MainWindow
             if (App.Settings.DryRun)
             {
                 var plan = await Task.Run(() => ProcessBlocker.StrongPlan(r));
-                Dialog.Info(this, "Modo simulação", "Nada foi alterado. Com o modo simulação desligado, isto seria feito:\n\n• " +
-                    string.Join("\n• ", plan.Changes.Select(c => c.Title)) + "\n\n" + string.Join("\n", plan.Notes), DialogKind.Info);
+                var what = plan.Changes.Count == 0 ? "Nada: não há bloqueio forte seguro para este programa."
+                    : "• " + string.Join("\n• ", plan.Changes.Select(c => c.Title));
+                Dialog.Info(this, "Modo simulação", "Nada foi alterado. Com o modo simulação desligado, isto seria feito:\n\n" +
+                    what + "\n\n" + string.Join("\n", plan.Notes), DialogKind.Info);
                 return;
             }
             BlockedStatus.Text = await OfferStrongAsync(new List<BlockedProcess> { r }, afterReopen: r.Running);

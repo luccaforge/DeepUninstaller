@@ -14,6 +14,9 @@ public partial class SetupWindow : Window
     string _installDir = Installer.DefaultDir;
     readonly bool _uninstall;
     readonly bool _silent;
+    /// <summary>Pasta onde o DeepUninstaller já está instalado (null = não instalado).</summary>
+    readonly string? _existingDir;
+    bool _updating;
 
     /// <summary>Código de saída para o modo silencioso (0 = ok).</summary>
     public int ExitCode { get; private set; }
@@ -24,7 +27,8 @@ public partial class SetupWindow : Window
         _silent = silent;
         InitializeComponent();
         VersionText.Text = "v" + Installer.Version;
-        if (Installer.ReadInstallDir() is { } dir) _installDir = dir;
+        _existingDir = Installer.ReadInstallDir();
+        if (_existingDir != null) _installDir = _existingDir;
         if (_uninstall)
         {
             WelcomeTitle.Text = "Desinstalar";
@@ -33,9 +37,47 @@ public partial class SetupWindow : Window
             UninstallOptions.Visibility = Visibility.Visible;
             MainBtn.Content = "Desinstalar";
         }
-        else PathText.Text = _installDir;
+        else
+        {
+            PathText.Text = _installDir;
+            if (_existingDir != null) ShowExistingInstall(_existingDir);
+        }
         if (_silent) { ShowActivated = false; WindowState = WindowState.Minimized; }
-        Loaded += (_, _) => { if (_silent) Main_Click(this, new RoutedEventArgs()); };
+        // Silencioso com o programa já instalado = atualizar (mesma pasta, mesmos atalhos).
+        Loaded += (_, _) => { if (_silent) { if (!_uninstall && _existingDir != null) Update_Click(this, new RoutedEventArgs()); else Main_Click(this, new RoutedEventArgs()); } };
+    }
+
+    static System.Version Norm(System.Version v) => new(v.Major, v.Minor, Math.Max(v.Build, 0));
+
+    /// <summary>Já instalado: mostra a versão e oferece "Atualizar" ao lado de "Instalar".</summary>
+    void ShowExistingInstall(string dir)
+    {
+        var current = Norm(Installer.CurrentVersion);
+        var installed = Installer.ReadInstalledVersion() is { } v ? Norm(v) : null;
+        int cmp = installed == null ? 1 : current.CompareTo(installed);
+
+        InstalledInfo.Visibility = Visibility.Visible;
+        InstalledTitle.Text = installed == null ? "O DeepUninstaller já está instalado neste computador"
+            : cmp > 0 ? $"Versão {installed} instalada — esta é a {current}"
+            : cmp == 0 ? $"A versão {current} já está instalada"
+            : $"Uma versão mais nova ({installed}) está instalada — esta é a {current}";
+        InstalledDetail.Text = $"Em {dir}. Atualizar mantém a pasta, os atalhos, as configurações, a quarentena e os bloqueios de processos. " +
+                               "Para instalar em outra pasta, escolha abaixo e use “Instalar”.";
+        UpdateBtn.Content = cmp > 0 ? "Atualizar" : cmp == 0 ? "Reparar" : "Voltar para esta versão";
+        UpdateBtn.Visibility = Visibility.Visible;
+        // "Atualizar" vira a ação principal; "Instalar" continua ao lado, para quem quer outra pasta.
+        MainBtn.Style = (Style)FindResource("GhostBtn");
+        DesktopCheck.IsChecked = Installer.HasDesktopShortcut;
+    }
+
+    void Update_Click(object s, RoutedEventArgs e)
+    {
+        if (_stage != Stage.Welcome || _existingDir == null) return;
+        _updating = true;
+        _installDir = _existingDir;
+        PathText.Text = _installDir;
+        DesktopCheck.IsChecked = Installer.HasDesktopShortcut;   // mantém como estava
+        Main_Click(s, e);
     }
 
     void Drag(object s, MouseButtonEventArgs e)
@@ -75,7 +117,8 @@ public partial class SetupWindow : Window
         PageWelcome.Visibility = Visibility.Collapsed;
         PageProgress.Visibility = Visibility.Visible;
         MainBtn.IsEnabled = false;
-        ProgressTitle.Text = _uninstall ? "Desinstalando…" : "Instalando…";
+        UpdateBtn.IsEnabled = false;
+        ProgressTitle.Text = _uninstall ? "Desinstalando…" : _updating ? "Atualizando…" : "Instalando…";
 
         var progress = new Progress<(double pct, string msg)>(p =>
         {
@@ -99,13 +142,18 @@ public partial class SetupWindow : Window
                 _installDir = Installer.NormalizeDir(_installDir);
                 bool desktop = DesktopCheck.IsChecked == true;
                 await Task.Run(() => Installer.Install(_installDir, desktop, progress));
-                DoneSub.Text = "O DeepUninstaller foi instalado e está no Menu Iniciar.";
+                if (_updating) DoneTitle.Text = "Atualizado";
+                DoneSub.Text = _updating
+                    ? $"O DeepUninstaller foi atualizado para a versão {Installer.Version}. Suas configurações, a quarentena e os bloqueios foram mantidos."
+                    : "O DeepUninstaller foi instalado e está no Menu Iniciar.";
             }
             _stage = Stage.Done;
             PageProgress.Visibility = Visibility.Collapsed;
             PageDone.Visibility = Visibility.Visible;
             MainBtn.Content = "Concluir";
+            MainBtn.Style = (Style)FindResource("PrimaryBtn");
             MainBtn.IsEnabled = true;
+            UpdateBtn.Visibility = Visibility.Collapsed;
             CloseBtn.Opacity = 1;
             if (_silent) Close();
         }
@@ -119,7 +167,10 @@ public partial class SetupWindow : Window
             ErrorText.Text = ex.Message;
             ErrorText.Visibility = Visibility.Visible;
             MainBtn.IsEnabled = true;
-            MainBtn.Content = "Tentar novamente";
+            UpdateBtn.IsEnabled = true;
+            if (_updating) { UpdateBtn.Content = "Tentar novamente"; MainBtn.Content = "Instalar"; }
+            else MainBtn.Content = "Tentar novamente";
+            _updating = false;
             if (_silent) { ExitCode = 1; Close(); }
         }
     }

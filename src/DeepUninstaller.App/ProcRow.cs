@@ -15,6 +15,12 @@ public partial class ProcRow : ObservableObject
 
     private static readonly Brush Keep = B("#60A5FA"), Close = B("#34D399"), Info = B("#94A3B8");
 
+    // Pincéis congelados e reaproveitados: antes cada leitura de Accent/Soft criava um novo a cada atualização (4 s).
+    private static readonly Brush AccCritical = B("#94A3B8"), AccSuspicious = B("#F43F5E"), AccUseful = B("#CBD5E1"),
+        AccOptional = B("#86EFAC"), AccReclaim = B("#22C55E");
+    private static readonly Brush SoftCritical = B("#26475569"), SoftSuspicious = B("#26F43F5E"), SoftKeep = B("#2660A5FA"),
+        SoftUseful = B("#1F94A3B8"), SoftClose = B("#2622C55E");
+
     public ProcGroup G { get; private set; }
 
     /// <summary>Avisa a janela quando a marcação muda (para atualizar o contador de "marcados").</summary>
@@ -29,7 +35,7 @@ public partial class ProcRow : ObservableObject
     {
         G = g;
         Build();
-        if (!g.CanClose && IsChecked) IsChecked = false;   // ficou essencial/em uso depois de marcado: desmarca
+        if (!g.CanClose && IsChecked) IsChecked = false;   // ficou essencial depois de marcado: desmarca
         OnPropertyChanged(string.Empty);
     }
 
@@ -58,21 +64,21 @@ public partial class ProcRow : ObservableObject
 
     public Brush Accent => G.Verdict switch
     {
-        ProcVerdict.Critical => B("#94A3B8"),
-        ProcVerdict.Suspicious => B("#F43F5E"),
+        ProcVerdict.Critical => AccCritical,
+        ProcVerdict.Suspicious => AccSuspicious,
         ProcVerdict.Keep => Keep,
-        ProcVerdict.Useful => B("#CBD5E1"),
-        ProcVerdict.Optional => B("#86EFAC"),
-        _ => B("#22C55E"),
+        ProcVerdict.Useful => AccUseful,
+        ProcVerdict.Optional => AccOptional,
+        _ => AccReclaim,
     };
 
     public Brush Soft => G.Verdict switch
     {
-        ProcVerdict.Critical => B("#26475569"),
-        ProcVerdict.Suspicious => B("#26F43F5E"),
-        ProcVerdict.Keep => B("#2660A5FA"),
-        ProcVerdict.Useful => B("#1F94A3B8"),
-        _ => B("#2622C55E"),
+        ProcVerdict.Critical => SoftCritical,
+        ProcVerdict.Suspicious => SoftSuspicious,
+        ProcVerdict.Keep => SoftKeep,
+        ProcVerdict.Useful => SoftUseful,
+        _ => SoftClose,
     };
 
     // ---- Detalhe ----

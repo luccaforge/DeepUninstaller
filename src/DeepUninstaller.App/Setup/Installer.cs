@@ -42,6 +42,27 @@ static class Installer
         return k?.GetValue("InstallLocation") as string is { Length: > 0 } s && Directory.Exists(s) ? s : null;
     }
 
+    /// <summary>Versão registrada em "Aplicativos instalados" (null = não instalado ou registro sem versão).</summary>
+    public static System.Version? ReadInstalledVersion()
+    {
+        try
+        {
+            using var k = Registry.LocalMachine.OpenSubKey(RegKey);
+            if (k?.GetValue("DisplayVersion") is string s && System.Version.TryParse(s, out var v)) return v;
+            // Registro sem versão: usa a do próprio executável instalado.
+            if (ReadInstallDir() is { } dir && File.Exists(Path.Combine(dir, ExeName))
+                && FileVersionInfo.GetVersionInfo(Path.Combine(dir, ExeName)).FileVersion is { } fv && System.Version.TryParse(fv, out var v2)) return v2;
+        }
+        catch (Exception ex) { Log.Swallowed(ex); }
+        return null;
+    }
+
+    /// <summary>Versão deste executável (o instalador), sem o 4º número.</summary>
+    public static System.Version CurrentVersion => System.Version.Parse(Version);
+
+    /// <summary>A instalação atual tem atalho na Área de Trabalho? (a atualização mantém como estava)</summary>
+    public static bool HasDesktopShortcut => File.Exists(DesktopLink);
+
     public static void Launch(string dir)
     {
         var exe = Path.Combine(dir, ExeName);
@@ -56,7 +77,9 @@ static class Installer
         var exe = Path.Combine(dir, ExeName);
 
         p.Report((2, "Verificando…"));
+        var previousDir = ReadInstallDir();
         CloseRunningApp(dir);
+        if (previousDir != null && !SameDir(previousDir, dir)) CloseRunningApp(previousDir);
         Directory.CreateDirectory(dir);
 
         // 1) copia este executável (0–85%)
@@ -82,6 +105,16 @@ static class Installer
         // Versões antigas tinham um Uninstall.exe enorme (o instalador inteiro copiado) e arquivos soltos.
         TryDelete(Path.Combine(dir, LegacyUninstallExe));
         foreach (var old in new[] { "DeepUninstaller.pdb", "DeepUninstaller.Core.pdb" }) TryDelete(Path.Combine(dir, old));
+
+        // Instalado antes em outra pasta: sem isso, a cópia antiga ficava esquecida lá (e o registro apontava só para a nova).
+        if (previousDir != null && !SameDir(previousDir, dir))
+        {
+            p.Report((87, "Removendo a versão da pasta antiga…"));
+            foreach (var f in new[] { ExeName, LegacyUninstallExe, "DeepUninstaller.pdb", "DeepUninstaller.Core.pdb" })
+                TryDelete(Path.Combine(previousDir, f));
+            try { if (Directory.Exists(previousDir) && !Directory.EnumerateFileSystemEntries(previousDir).Any()) Directory.Delete(previousDir); }
+            catch (Exception ex) { Log.Swallowed(ex); }
+        }
 
         // 2) atalhos
         p.Report((90, "Criando atalhos…"));
@@ -192,6 +225,12 @@ static class Installer
             }
             catch (Exception ex) { Log.Swallowed(ex); /* sem acesso: a cópia dos arquivos vai avisar se estiver em uso */ }
         }
+    }
+
+    static bool SameDir(string a, string b)
+    {
+        try { return string.Equals(Path.GetFullPath(a).TrimEnd('\\'), Path.GetFullPath(b).TrimEnd('\\'),StringComparison.OrdinalIgnoreCase); }
+        catch { return false; }
     }
 
     static void TryDelete(string path) { try { File.Delete(path); } catch (Exception ex) { Log.Swallowed(ex); } }
