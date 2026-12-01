@@ -194,7 +194,7 @@ public static class EpicInventory
                     Version = S("AppVersionString"),
                 });
             }
-            catch { }
+            catch (Exception swallowed) { Log.Swallowed(swallowed); }
         }
         return list;
     }

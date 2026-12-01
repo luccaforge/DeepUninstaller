@@ -76,10 +76,10 @@ public sealed record FolderStats(long Size, int Files, int Exes, int Dlls, DateT
                     recent.Enqueue(f.FullName, w);
                     if (recent.Count > 60) recent.Dequeue();
                 }
-                catch { }
+                catch (Exception swallowed) { Log.Swallowed(swallowed); }
             }
         }
-        catch { }
+        catch (Exception swallowed) { Log.Swallowed(swallowed); }
         var sample = new List<string>(bins);
         while (recent.Count > 0) { var p = recent.Dequeue(); if (!sample.Contains(p)) sample.Add(p); }
         return new FolderStats(size, Math.Min(files, maxFiles), exes, dlls, newest, sample, truncated);
@@ -134,8 +134,8 @@ internal static class LiveUse
                     }
             }
         }
-        catch { }
-        finally { if (session != 0) { try { RmEndSession(session); } catch { } } }
+        catch (Exception swallowed) { Log.Swallowed(swallowed); }
+        finally { if (session != 0) { try { RmEndSession(session); } catch (Exception swallowed) { Log.Swallowed(swallowed); } } }
         return names;
     }
 
@@ -154,11 +154,11 @@ internal static class LiveUse
                     var cmd = o["CommandLine"] as string;
                     if (!string.IsNullOrWhiteSpace(cmd)) list.Add(((o["Name"] as string) ?? "?", cmd));
                 }
-                catch { }
+                catch (Exception swallowed) { Log.Swallowed(swallowed); }
                 finally { o.Dispose(); }
             }
         }
-        catch { }
+        catch (Exception swallowed) { Log.Swallowed(swallowed); }
         return list;
     }
 
@@ -185,7 +185,7 @@ internal static class LiveUse
                 }
                 finally { CloseHandle(h); }
             }
-            catch { }
+            catch (Exception swallowed) { Log.Swallowed(swallowed); }
             finally { p.Dispose(); }
         }
         return list;
@@ -222,7 +222,7 @@ public sealed class ReferenceIndex
     {
         if (string.IsNullOrWhiteSpace(text) || text.Length > maxLen) return;
         string t;
-        try { t = Environment.ExpandEnvironmentVariables(text).Replace('/', '\\'); } catch { return; }
+        try { t = UserContext.ExpandForUser(text).Replace('/', '\\'); } catch { return; }
         foreach (Match m in PathPattern.Matches(t))
         {
             var raw = m.Value.TrimEnd(' ', ',', '.', '\'');
@@ -299,10 +299,10 @@ public sealed class ReferenceIndex
             foreach (var f in Directory.EnumerateFiles(KnownDirs.TasksDir, "*", PathUtil.Deep))
             {
                 if (f.Contains(@"\Tasks\Microsoft\", StringComparison.OrdinalIgnoreCase)) continue;
-                try { ix.AddText(File.ReadAllText(f), $"Tarefa agendada ({Path.GetFileName(f)})", true, owner: Path.GetFileName(f)); } catch { }
+                try { ix.AddText(File.ReadAllText(f), $"Tarefa agendada ({Path.GetFileName(f)})", true, owner: Path.GetFileName(f)); } catch (Exception swallowed) { Log.Swallowed(swallowed); }
             }
         }
-        catch { }
+        catch (Exception swallowed) { Log.Swallowed(swallowed); }
 
         progress?.Report("Lendo atalhos e variáveis de ambiente…");
         ReadShortcuts(ix, ct);
@@ -315,7 +315,7 @@ public sealed class ReferenceIndex
                     foreach (var part in (de.Value?.ToString() ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries))
                         ix.AddText(part, $"Variável de ambiente {de.Key}", true);
             }
-            catch { }
+            catch (Exception swallowed) { Log.Swallowed(swallowed); }
         }
 
         progress?.Report("Lendo componentes e tipos de arquivo registrados…");
@@ -367,7 +367,7 @@ public sealed class ReferenceIndex
             }
             foreach (var sub in k.GetSubKeyNames()) Walk(ix, path + "\\" + sub, depth + 1, ref budget, ct);
         }
-        catch { }
+        catch (Exception swallowed) { Log.Swallowed(swallowed); }
     }
 
     /// <summary>Dono de uma chave do registro: o primeiro nível abaixo de Software (ex.: HKCU\Software\Riot Games\… → "Riot Games").</summary>
@@ -392,7 +392,7 @@ public sealed class ReferenceIndex
     private static void ReadShortcuts(ReferenceIndex ix, CancellationToken ct)
     {
         dynamic? shell = null;
-        try { shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")!); } catch { }
+        try { shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")!); } catch (Exception swallowed) { Log.Swallowed(swallowed); }
         if (shell is null) return;
         var dirs = new[] { KnownDirs.StartMenuPrograms, KnownDirs.CommonStartMenuPrograms, KnownDirs.Desktop, KnownDirs.PublicDesktop, KnownDirs.TaskbarPins,
                            Path.Combine(KnownDirs.Roaming, @"Microsoft\Windows\Start Menu\Programs\Startup") };
@@ -403,7 +403,7 @@ public sealed class ReferenceIndex
             foreach (var f in files)
             {
                 ct.ThrowIfCancellationRequested();
-                try { var sc = shell.CreateShortcut(f); ix.AddText((string)sc.TargetPath + " " + (string)sc.Arguments, $"Atalho ({Path.GetFileNameWithoutExtension(f)})", true, owner: Path.GetFileNameWithoutExtension(f)); } catch { }
+                try { var sc = shell.CreateShortcut(f); ix.AddText((string)sc.TargetPath + " " + (string)sc.Arguments, $"Atalho ({Path.GetFileNameWithoutExtension(f)})", true, owner: Path.GetFileNameWithoutExtension(f)); } catch (Exception swallowed) { Log.Swallowed(swallowed); }
             }
         }
     }
@@ -507,7 +507,7 @@ public sealed class UsageAnalyzer
             else if ((DateTime.UtcNow - stats.NewestWriteUtc).TotalMinutes < 30 && stats.Files > 0)
                 reasons.Add($"{Path.GetFileName(folder)}: arquivos modificados nos últimos 30 minutos");
         }
-        catch { }
+        catch (Exception swallowed) { Log.Swallowed(swallowed); }
         return reasons;
     }
 }

@@ -1,3 +1,4 @@
+using DeepUninstaller.Core.Util;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
@@ -36,7 +37,7 @@ public static class WorkAreaFix
             src?.AddHook((IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled) =>
             {
                 if (msg != WM_GETMINMAXINFO) return IntPtr.Zero;
-                try { Fix(window, hwnd, lParam); handled = true; } catch { }
+                try { Fix(window, hwnd, lParam); handled = true; } catch (Exception swallowed) { Log.Swallowed(swallowed); }
                 return IntPtr.Zero;
             });
         }

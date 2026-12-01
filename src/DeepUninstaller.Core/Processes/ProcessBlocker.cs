@@ -248,11 +248,11 @@ public static class ProcessBlocker
             foreach (System.Management.ManagementBaseObject o in searcher.Get())
             {
                 try { list.Add(new LiveProc((int)(uint)o["ProcessId"], (int)(uint)o["ParentProcessId"], o["Name"] as string ?? "", o["ExecutablePath"] as string, o["CommandLine"] as string)); }
-                catch { }
+                catch (Exception swallowed) { Log.Swallowed(swallowed); }
                 finally { o.Dispose(); }
             }
         }
-        catch { }
+        catch (Exception swallowed) { Log.Swallowed(swallowed); }
         return list;
     }
 
@@ -286,7 +286,7 @@ public static class ProcessBlocker
         foreach (var p in LiveProcesses().Where(p => p.Path != null && targets.Any(t => SamePath(p.Path, t))))
         {
             if (p.Pid == Environment.ProcessId) continue;
-            try { using var proc = System.Diagnostics.Process.GetProcessById(p.Pid); proc.Kill(true); proc.WaitForExit(3000); } catch { }
+            try { using var proc = System.Diagnostics.Process.GetProcessById(p.Pid); proc.Kill(true); proc.WaitForExit(3000); } catch (Exception swallowed) { Log.Swallowed(swallowed); }
         }
     }
 
@@ -594,7 +594,7 @@ public static class ProcessBlocker
                     return RegUtil.Exists($@"{IfeoRoot}\{Path.GetFileName(c.Target)}\{IfeoFilterName}");
             }
         }
-        catch { }
+        catch (Exception swallowed) { Log.Swallowed(swallowed); }
         return true;
     }
 
@@ -633,7 +633,23 @@ public static class ProcessBlocker
     private static void Save(List<BlockedProcess> all)
     {
         lock (FileGate)
-            File.WriteAllText(StoreFile, JsonSerializer.Serialize(all, new JsonSerializerOptions { WriteIndented = true }));
+            AtomicFile.WriteAllText(StoreFile, JsonSerializer.Serialize(all, new JsonSerializerOptions { WriteIndented = true }), keepBackup: true);
+    }
+
+    /// <summary>
+    /// Desfaz TODOS os bloqueios (usado ao desinstalar o DeepUninstaller): sem isso, programas continuariam impedidos
+    /// de abrir — inclusive pelo Debugger do IFEO — sem nenhuma explicação para o usuário.
+    /// Os que não puderam ser desfeitos continuam no arquivo.
+    /// </summary>
+    public static List<string> RestoreAll()
+    {
+        var errors = new List<string>();
+        foreach (var rec in Load())
+        {
+            try { errors.AddRange(Restore(rec).Select(e => $"{rec.Name}: {e}")); }
+            catch (Exception ex) { errors.Add($"{rec.Name}: {ex.Message}"); }
+        }
+        return errors;
     }
 
     // ================= Leitura do sistema =================
@@ -660,7 +676,7 @@ public static class ProcessBlocker
         }
         foreach (var (folder, approved) in new[]
                  {
-                     (Environment.GetFolderPath(Environment.SpecialFolder.Startup), $@"HKCU\{ApprovedRoot}\StartupFolder"),
+                     (KnownDirs.Startup, $@"HKCU\{ApprovedRoot}\StartupFolder"),
                      (Environment.GetFolderPath(Environment.SpecialFolder.CommonStartup), $@"HKLM\{ApprovedRoot}\StartupFolder"),
                  })
         {
@@ -702,7 +718,7 @@ public static class ProcessBlocker
                 if (m.Success) return m.Value;
             }
         }
-        catch { }
+        catch (Exception swallowed) { Log.Swallowed(swallowed); }
         return null;
     }
 
@@ -737,11 +753,11 @@ public static class ProcessBlocker
                 if (ReadTaskEnabled(doc, ns) == false) continue;
                 foreach (var cmd in doc.Descendants(ns + "Command"))
                 {
-                    var exe = ProcessCollector.ExtractExe(cmd.Value) ?? Environment.ExpandEnvironmentVariables(cmd.Value.Trim().Trim('"'));
+                    var exe = ProcessCollector.ExtractExe(cmd.Value) ?? UserContext.ExpandForUser(cmd.Value.Trim().Trim('"'));
                     list.Add(new TaskSource(f[KnownDirs.TasksDir.Length..].Replace('/', '\\').EnsureLeadingBackslash(), exe));
                 }
             }
-            catch { }
+            catch (Exception swallowed) { Log.Swallowed(swallowed); }
         }
         return list;
     }
@@ -766,7 +782,7 @@ public static class ProcessBlocker
         if (string.IsNullOrWhiteSpace(a)) return false;
         try
         {
-            return string.Equals(Path.GetFullPath(Environment.ExpandEnvironmentVariables(a.Trim().Trim('"'))), Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase);
+            return string.Equals(Path.GetFullPath(UserContext.ExpandForUser(a.Trim().Trim('"'))), Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase);
         }
         catch { return false; }
     }
@@ -780,8 +796,7 @@ public static class ProcessBlocker
     private static RegistryKey CreateKey(string full)
     {
         var s = RegUtil.Split(full) ?? throw new InvalidOperationException("Chave inválida: " + full);
-        using var b = RegistryKey.OpenBaseKey(s.hive, RegistryView.Registry64);
-        return b.CreateSubKey(s.sub, true) ?? throw new InvalidOperationException("Não foi possível abrir " + full);
+        return RegUtil.Create(full) ?? throw new InvalidOperationException("Não foi possível abrir " + full);
     }
 
     private static string Encode(object v) => v switch

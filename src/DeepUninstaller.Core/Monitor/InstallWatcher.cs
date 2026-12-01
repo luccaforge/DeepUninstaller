@@ -153,7 +153,7 @@ public sealed class InstallWatcher : IDisposable
         string msg;
         try
         {
-            try { if (_startTask != null) await _startTask; } catch { }
+            try { if (_startTask != null) await _startTask; } catch (Exception swallowed) { Log.Swallowed(swallowed); }
             if (InstallMonitor.HasPending) trace = await InstallMonitor.FinishAsync(progress);
             msg = trace != null
                 ? $"Rastro “{trace.Name}” salvo com {trace.Items.Count} item(ns). Será usado sozinho quando você remover esse programa."
@@ -167,7 +167,7 @@ public sealed class InstallWatcher : IDisposable
     public async Task CancelAsync()
     {
         lock (_gate) { if (!IsCapturing || _finishing) return; _finishing = true; }
-        try { if (_startTask != null) await _startTask; } catch { }
+        try { if (_startTask != null) await _startTask; } catch (Exception swallowed) { Log.Swallowed(swallowed); }
         InstallMonitor.CancelPending();
         Reset();
         Finished?.Invoke(this, new WatcherEventArgs { Message = "Monitoramento cancelado." });
@@ -191,11 +191,11 @@ public sealed class InstallWatcher : IDisposable
                     var cmd = o["CommandLine"] as string;
                     if (InstallerDetector.IsInstaller(name, o["ExecutablePath"] as string, cmd)) found.Add((name!, cmd));
                 }
-                catch { }
+                catch (Exception swallowed) { Log.Swallowed(swallowed); }
                 finally { o.Dispose(); }
             }
         }
-        catch { }
+        catch (Exception swallowed) { Log.Swallowed(swallowed); }
         return found;
     }
 

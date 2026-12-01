@@ -1,3 +1,4 @@
+using DeepUninstaller.Core.Util;
 using System.Windows;
 using System.Windows.Input;
 using Microsoft.Win32;
@@ -35,7 +36,7 @@ public partial class SetupWindow : Window
 
     void Drag(object s, MouseButtonEventArgs e)
     {
-        if (e.ButtonState == MouseButtonState.Pressed) try { DragMove(); } catch { }
+        if (e.ButtonState == MouseButtonState.Pressed) try { DragMove(); } catch (Exception swallowed) { Log.Swallowed(swallowed); }
     }
 
     void Close_Click(object s, RoutedEventArgs e)

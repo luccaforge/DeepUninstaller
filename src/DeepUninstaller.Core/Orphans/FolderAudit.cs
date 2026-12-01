@@ -194,7 +194,7 @@ public static partial class FolderAudit
                     if (ext is ".exe" or ".cmd" or ".bat" or ".ps1" or ".com") set.Add(TextNorm.Compact(System.IO.Path.GetFileNameWithoutExtension(f)));
                 }
             }
-            catch { }
+            catch (Exception swallowed) { Log.Swallowed(swallowed); }
         }
         return set;
     }
@@ -248,7 +248,7 @@ public static partial class FolderAudit
                 onEntry?.Invoke(e);
             }
             catch (OperationCanceledException) { throw; }
-            catch { }
+            catch (Exception swallowed) { Log.Swallowed(swallowed); }
             var n = Interlocked.Increment(ref done);
             if (n % 10 == 0 || n == total) progress?.Report($"Analisando… {n}/{total}");
             return ValueTask.CompletedTask;
@@ -265,7 +265,7 @@ public static partial class FolderAudit
             {
                 try { e.Usage = analyzer.Analyze(e, e.Stats ?? FolderStats.Empty); ApplyUsage(e); }
                 catch (OperationCanceledException) { throw; }
-                catch { }
+                catch (Exception swallowed) { Log.Swallowed(swallowed); }
                 var n = Interlocked.Increment(ref analyzed);
                 if (n % 10 == 0 || n == targets.Count) progress?.Report($"Checando se estão em uso… {n}/{targets.Count}");
                 return ValueTask.CompletedTask;
@@ -318,7 +318,7 @@ public static partial class FolderAudit
 
         long size = 0; bool empty = false; string? hint = id.Hint; FolderStats? stats = null;
         DateTime last = DateTime.MinValue;
-        try { last = isFile ? File.GetLastWriteTimeUtc(path) : Directory.GetLastWriteTimeUtc(path); } catch { }
+        try { last = isFile ? File.GetLastWriteTimeUtc(path) : Directory.GetLastWriteTimeUtc(path); } catch (Exception swallowed) { Log.Swallowed(swallowed); }
         if (assoc != FolderAssoc.System)
         {
             if (isFile)
@@ -407,7 +407,7 @@ public static partial class FolderAudit
                 return (id.Product, id.Company);
             }
         }
-        catch { }
+        catch (Exception swallowed) { Log.Swallowed(swallowed); }
         return null;
     }
 }

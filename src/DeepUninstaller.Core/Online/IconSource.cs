@@ -35,7 +35,7 @@ public static class IconSource
                 File.WriteAllBytes(path, r.Value!);
                 return path;
             }
-            catch { }
+            catch (Exception swallowed) { Log.Swallowed(swallowed); }
         }
         if (anyReachable) cache.Set(missKey, true, TimeSpan.FromDays(7));
         return null;

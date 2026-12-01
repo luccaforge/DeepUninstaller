@@ -92,8 +92,8 @@ public sealed class HttpOnlineClient : IOnlineClient
             File.Move(tmp, destination, true);
             return true;
         }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested) { try { File.Delete(tmp); } catch { } throw; }
-        catch { try { File.Delete(tmp); } catch { } return false; }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { try { File.Delete(tmp); } catch (Exception swallowed) { Log.Swallowed(swallowed); } throw; }
+        catch { try { File.Delete(tmp); } catch (Exception swallowed) { Log.Swallowed(swallowed); } return false; }
     }
 }
 
@@ -140,14 +140,14 @@ public sealed class OnlineCache
             var e = new Entry(DateTime.UtcNow + (ttl ?? DefaultTtl), JsonSerializer.Serialize(value));
             File.WriteAllText(FileFor(key), JsonSerializer.Serialize(e));
         }
-        catch { }
+        catch (Exception swallowed) { Log.Swallowed(swallowed); }
     }
 
     public long SizeBytes => PathUtil.Size(Folder);
 
     public void Clear()
     {
-        try { if (Directory.Exists(Folder)) Directory.Delete(Folder, true); } catch { }
+        try { if (Directory.Exists(Folder)) Directory.Delete(Folder, true); } catch (Exception swallowed) { Log.Swallowed(swallowed); }
     }
 
     /// <summary>Caminho do ícone em cache para um programa, se existir (png/ico/jpg).</summary>

@@ -12,7 +12,29 @@ public static class ProtectionList
         List<string> AllowedTree,
         List<(string root, string why)> DangerTree);
 
-    private static readonly Lazy<Lists> Data = new(Build);
+    // Recalculada a cada 30 s no máximo: bibliotecas da Steam criadas e unidades conectadas depois que o
+    // programa abriu também ficam protegidas (antes era calculada uma vez só, na abertura).
+    private static Lists? _data;
+    private static DateTime _builtUtc;
+    private static readonly object BuildGate = new();
+    private static Lists Data
+    {
+        get
+        {
+            var d = _data;
+            if (d != null && DateTime.UtcNow - _builtUtc < TimeSpan.FromSeconds(30)) return d;
+            lock (BuildGate)
+            {
+                if (_data != null && DateTime.UtcNow - _builtUtc < TimeSpan.FromSeconds(30)) return _data;
+                _data = Build();
+                _builtUtc = DateTime.UtcNow;
+                return _data;
+            }
+        }
+    }
+
+    /// <summary>Força recalcular na próxima consulta (ex.: começo de uma varredura).</summary>
+    public static void Invalidate() { lock (BuildGate) _data = null; }
 
     private static Lists Build()
     {
@@ -44,6 +66,14 @@ public static class ProtectionList
             BT(Path.Combine(d.Name, "DeepUninstaller.Quarantine"));
         }
 
+        // Perfis de OUTROS usuários do PC: nada dentro deles é sobra do programa sendo removido aqui.
+        foreach (var profile in PathUtil.Dirs(KnownDirs.UsersRoot))
+        {
+            var leaf = PathUtil.Leaf(profile);
+            if (PathUtil.IsUnderOrEqual(KnownDirs.UserProfile, profile) || leaf.Equals("Public", StringComparison.OrdinalIgnoreCase)) continue;
+            BT(profile);
+        }
+
         foreach (var p in new[]
         {
             KnownDirs.UsersRoot, KnownDirs.UserProfile, Path.Combine(KnownDirs.UserProfile, "AppData"), KnownDirs.Roaming, KnownDirs.Local,
@@ -51,8 +81,8 @@ public static class ProtectionList
             KnownDirs.CommonFilesX86, KnownDirs.Documents, KnownDirs.SavedGames, KnownDirs.Desktop, KnownDirs.PublicDesktop,
             KnownDirs.PublicDocuments, KnownDirs.StartMenuPrograms, KnownDirs.CommonStartMenuPrograms, KnownDirs.Temp,
             KnownDirs.LocalPrograms, KnownDirs.Downloads, Path.Combine(KnownDirs.Documents, "My Games"),
-            Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), Environment.GetFolderPath(Environment.SpecialFolder.MyMusic),
-            Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), Environment.GetEnvironmentVariable("OneDrive"),
+            KnownDirs.Pictures, KnownDirs.Music,
+            KnownDirs.Videos, KnownDirs.OneDrive,
             Path.GetDirectoryName(KnownDirs.StartMenuPrograms), Path.GetDirectoryName(KnownDirs.CommonStartMenuPrograms),
             Path.Combine(KnownDirs.UsersRoot, "Public"), Path.Combine(KnownDirs.UsersRoot, "Default"),
             KnownDirs.TaskbarPins, Path.Combine(KnownDirs.TaskbarPins, "TaskBar"), Path.Combine(KnownDirs.TaskbarPins, "StartMenu"),
@@ -128,7 +158,7 @@ public static class ProtectionList
     /// <summary>blocked = nunca pode ser removido; reason != null = perigoso (pode ser liberado).</summary>
     public static (bool blocked, string? reason) CheckPath(string path)
     {
-        var d = Data.Value;
+        var d = Data;
         var p = PathUtil.Normalize(path) ?? path;
         if (d.BlockedExact.Contains(p)) return (true, "Pasta essencial do sistema ou do launcher");
         // Contém alguma raiz protegida (ex.: uma pasta que contém a biblioteca da Steam)

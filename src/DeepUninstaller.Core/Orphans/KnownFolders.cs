@@ -240,7 +240,7 @@ public static class KnownFolders
                     if (Directory.EnumerateFiles(d, pat, PathUtil.Shallow).Any()) return pat.TrimStart('*');
             }
         }
-        catch { }
+        catch (Exception swallowed) { Log.Swallowed(swallowed); }
         return null;
     }
 }

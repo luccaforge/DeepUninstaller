@@ -89,7 +89,7 @@ public static class PathUtil
         if (string.IsNullOrWhiteSpace(p)) return null;
         try
         {
-            var s = Environment.ExpandEnvironmentVariables(p.Trim().Trim('"').Trim()).Replace('/', '\\');
+            var s = UserContext.ExpandForUser(p.Trim().Trim('"').Trim()).Replace('/', '\\');
             if (s.Length < 2 || !(Path.IsPathFullyQualified(s))) return null;
             s = Path.GetFullPath(s);
             if (s.Length > 3) s = s.TrimEnd('\\');
@@ -109,7 +109,7 @@ public static class PathUtil
     public static string? ExtractExePath(string? cmd)
     {
         if (string.IsNullOrWhiteSpace(cmd)) return null;
-        cmd = Environment.ExpandEnvironmentVariables(cmd.Trim());
+        cmd = UserContext.ExpandForUser(cmd.Trim());
         string candidate;
         if (cmd.StartsWith('"'))
         {
@@ -130,7 +130,7 @@ public static class PathUtil
 
     public static (string file, string args) SplitCommand(string cmd)
     {
-        cmd = Environment.ExpandEnvironmentVariables(cmd.Trim());
+        cmd = UserContext.ExpandForUser(cmd.Trim());
         if (cmd.StartsWith('"'))
         {
             var end = cmd.IndexOf('"', 1);
@@ -181,7 +181,7 @@ public static class PathUtil
             long total = 0;
             foreach (var f in new DirectoryInfo(path).EnumerateFiles("*", Deep))
             {
-                try { total += f.Length; } catch { }
+                try { total += f.Length; } catch (Exception swallowed) { Log.Swallowed(swallowed); }
             }
             return total;
         }
@@ -198,7 +198,7 @@ public static class PathUtil
     public static bool References(string? data, IEnumerable<string> dirs)
     {
         if (string.IsNullOrEmpty(data)) return false;
-        var text = Environment.ExpandEnvironmentVariables(data).Replace('/', '\\');
+        var text = UserContext.ExpandForUser(data).Replace('/', '\\');
         foreach (var dir in dirs)
         {
             if (dir.Length < 4) continue;
@@ -236,7 +236,24 @@ public static class RegUtil
             "HKU" or "HKEY_USERS" => RegistryHive.Users,
             _ => null
         };
-        return h is null ? null : (h.Value, sub);
+        if (h is null) return null;
+        // Elevado com a senha de outra conta: o HKCU "de verdade" é o do usuário da sessão (HKU\SID).
+        if (h == RegistryHive.CurrentUser && UserContext.Current is { IsOtherUser: true } u)
+            return (RegistryHive.Users, sub.Length == 0 ? u.Sid : u.Sid + "\\" + sub);
+        return (h.Value, sub);
+    }
+
+    /// <summary>Caminho para ferramentas externas (reg.exe): troca HKCU pelo HKU\SID do usuário da sessão quando necessário.</summary>
+    public static string ToNative(string full)
+    {
+        var s = Split(full);
+        if (s is null) return full;
+        var root = s.Value.hive switch
+        {
+            RegistryHive.LocalMachine => "HKLM", RegistryHive.CurrentUser => "HKCU", RegistryHive.ClassesRoot => "HKCR",
+            RegistryHive.Users => "HKU", _ => full[..Math.Max(0, full.IndexOf('\\'))]
+        };
+        return s.Value.sub.Length == 0 ? root : root + "\\" + s.Value.sub;
     }
 
     // As raízes (HKLM, HKCU...) são abertas uma vez só e reaproveitadas: abrir uma nova a cada leitura
@@ -254,7 +271,15 @@ public static class RegUtil
             if (s.Value.sub.Length == 0) return RegistryKey.OpenBaseKey(s.Value.hive, RegistryView.Registry64);
             return Base(s.Value.hive).OpenSubKey(s.Value.sub, writable);
         }
-        catch { return null; }
+        catch (Exception ex) { Log.Swallowed(ex); return null; }
+    }
+
+    /// <summary>Abre (ou cria) a chave para escrita.</summary>
+    public static RegistryKey? Create(string full)
+    {
+        var s = Split(full);
+        if (s is null) return null;
+        return Base(s.Value.hive).CreateSubKey(s.Value.sub, true);
     }
 
     public static bool Exists(string full)
@@ -311,16 +336,29 @@ public static class ProcUtil
             var psi = new ProcessStartInfo(file, args)
             {
                 UseShellExecute = false, CreateNoWindow = true,
-                RedirectStandardOutput = true, RedirectStandardError = true
+                RedirectStandardOutput = true, RedirectStandardError = true,
+                // reg.exe, sc.exe e schtasks.exe escrevem no codepage OEM (850 no Brasil): sem isto os acentos saem quebrados.
+                StandardOutputEncoding = OemEncoding, StandardErrorEncoding = OemEncoding,
             };
             using var p = Process.Start(psi)!;
             var outTask = p.StandardOutput.ReadToEndAsync();
             var errTask = p.StandardError.ReadToEndAsync();
-            if (!p.WaitForExit(timeoutMs)) { try { p.Kill(true); } catch { } return (-1, "timeout"); }
+            if (!p.WaitForExit(timeoutMs)) { try { p.Kill(true); } catch (Exception swallowed) { Log.Swallowed(swallowed); } return (-1, "timeout"); }
             return (p.ExitCode, outTask.Result + errTask.Result);
         }
         catch (Exception ex) { return (-1, ex.Message); }
     }
+
+    private static readonly Lazy<Encoding> Oem = new(() =>
+    {
+        try
+        {
+            Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+            return Encoding.GetEncoding(CultureInfo.CurrentCulture.TextInfo.OEMCodePage);
+        }
+        catch { return Encoding.UTF8; }
+    });
+    public static Encoding OemEncoding => Oem.Value;
 
     public static bool IsRunning(params string[] names) =>
         names.Any(n => { try { return Process.GetProcessesByName(n).Length > 0; } catch { return false; } });
@@ -345,38 +383,69 @@ public static class KnownDirs
 
     private static string F(Environment.SpecialFolder f) => Environment.GetFolderPath(f);
 
-    public static string UserProfile => F(Environment.SpecialFolder.UserProfile);
-    public static string Roaming => F(Environment.SpecialFolder.ApplicationData);
-    public static string Local => F(Environment.SpecialFolder.LocalApplicationData);
-    public static string LocalLow => Known(new Guid("A520A1A4-1780-4FF6-BD18-167343C5AF16")) ?? Path.Combine(UserProfile, "AppData", "LocalLow");
-    public static string SavedGames => Known(new Guid("4C5C32FF-BB9D-43b0-B5B4-2D72E54EAAA4")) ?? Path.Combine(UserProfile, "Saved Games");
-    public static string Downloads => Known(new Guid("374DE290-123F-4565-9164-39C4925E467B")) ?? Path.Combine(UserProfile, "Downloads");
-    public static string Documents => F(Environment.SpecialFolder.MyDocuments);
+    // Pastas do USUÁRIO: quando o processo foi elevado com a senha de outra conta, vêm do perfil de quem está
+    // na sessão (UserContext), e não do administrador.
+    private static string U(string shellValue, Func<string> fallback) =>
+        UserContext.IsOtherUser ? (UserContext.ShellFolder(shellValue) ?? fallback()) : fallback();
+    private static string Profile => UserContext.Current is { IsOtherUser: true } u ? u.ProfilePath : F(Environment.SpecialFolder.UserProfile);
+
+    public static string UserProfile => Profile;
+    public static string Roaming => U("AppData", () => UserContext.IsOtherUser ? Path.Combine(Profile, "AppData", "Roaming") : F(Environment.SpecialFolder.ApplicationData));
+    public static string Local => U("Local AppData", () => UserContext.IsOtherUser ? Path.Combine(Profile, "AppData", "Local") : F(Environment.SpecialFolder.LocalApplicationData));
+    public static string LocalLow => UserContext.IsOtherUser ? Path.Combine(Profile, "AppData", "LocalLow")
+        : Known(new Guid("A520A1A4-1780-4FF6-BD18-167343C5AF16")) ?? Path.Combine(UserProfile, "AppData", "LocalLow");
+    public static string SavedGames => U("{4C5C32FF-BB9D-43B0-B5B4-2D72E54EAAA4}", () => UserContext.IsOtherUser ? Path.Combine(Profile, "Saved Games")
+        : Known(new Guid("4C5C32FF-BB9D-43b0-B5B4-2D72E54EAAA4")) ?? Path.Combine(UserProfile, "Saved Games"));
+    public static string Downloads => U("{374DE290-123F-4565-9164-39C4925E467B}", () => UserContext.IsOtherUser ? Path.Combine(Profile, "Downloads")
+        : Known(new Guid("374DE290-123F-4565-9164-39C4925E467B")) ?? Path.Combine(UserProfile, "Downloads"));
+    public static string Documents => U("Personal", () => UserContext.IsOtherUser ? Path.Combine(Profile, "Documents") : F(Environment.SpecialFolder.MyDocuments));
+    public static string Pictures => U("My Pictures", () => UserContext.IsOtherUser ? Path.Combine(Profile, "Pictures") : F(Environment.SpecialFolder.MyPictures));
+    public static string Music => U("My Music", () => UserContext.IsOtherUser ? Path.Combine(Profile, "Music") : F(Environment.SpecialFolder.MyMusic));
+    public static string Videos => U("My Video", () => UserContext.IsOtherUser ? Path.Combine(Profile, "Videos") : F(Environment.SpecialFolder.MyVideos));
+    public static string? OneDrive => UserContext.IsOtherUser ? UserContext.UserEnvironment("OneDrive") : Environment.GetEnvironmentVariable("OneDrive");
+    public static string Startup => U("Startup", () => UserContext.IsOtherUser ? Path.Combine(Roaming, @"Microsoft\Windows\Start Menu\Programs\Startup") : F(Environment.SpecialFolder.Startup));
     public static string ProgramData => F(Environment.SpecialFolder.CommonApplicationData);
     public static string ProgramFiles => Environment.GetEnvironmentVariable("ProgramW6432") ?? F(Environment.SpecialFolder.ProgramFiles);
     public static string ProgramFilesX86 => F(Environment.SpecialFolder.ProgramFilesX86);
     public static string CommonFiles => Path.Combine(ProgramFiles, "Common Files");
     public static string CommonFilesX86 => Path.Combine(ProgramFilesX86, "Common Files");
     public static string Windows => F(Environment.SpecialFolder.Windows);
-    public static string Desktop => F(Environment.SpecialFolder.DesktopDirectory);
+    public static string Desktop => U("Desktop", () => UserContext.IsOtherUser ? Path.Combine(Profile, "Desktop") : F(Environment.SpecialFolder.DesktopDirectory));
     public static string PublicDesktop => F(Environment.SpecialFolder.CommonDesktopDirectory);
     public static string PublicDocuments => F(Environment.SpecialFolder.CommonDocuments);
-    public static string StartMenuPrograms => F(Environment.SpecialFolder.Programs);
+    public static string StartMenuPrograms => U("Programs", () => UserContext.IsOtherUser ? Path.Combine(Roaming, @"Microsoft\Windows\Start Menu\Programs") : F(Environment.SpecialFolder.Programs));
     public static string CommonStartMenuPrograms => F(Environment.SpecialFolder.CommonPrograms);
-    public static string Temp => Path.GetTempPath().TrimEnd('\\');
+    public static string Temp => (UserContext.IsOtherUser ? UserContext.UserEnvironment("TEMP") ?? Path.Combine(Local, "Temp") : Path.GetTempPath()).TrimEnd('\\');
     public static string LocalPrograms => Path.Combine(Local, "Programs");
     public static string TasksDir => Path.Combine(Windows, "System32", "Tasks");
     public static string UsersRoot => Path.GetDirectoryName(UserProfile) ?? @"C:\Users";
     public static string TaskbarPins => Path.Combine(Roaming, @"Microsoft\Internet Explorer\Quick Launch\User Pinned");
 
+    private static string? _dataRoot;
+    private static string? _dataRootOverride;
+
+    /// <summary>ProgramData\DeepUninstaller (criada uma vez só, no primeiro acesso).</summary>
     public static string DataRoot
     {
         get
         {
+            if (_dataRootOverride != null) return _dataRootOverride;
+            if (_dataRoot != null) return _dataRoot;
             var d = Path.Combine(ProgramData, "DeepUninstaller");
             Directory.CreateDirectory(d);
-            return d;
+            return _dataRoot = d;
         }
+    }
+
+    /// <summary>Só para testes: grava quarentena/configurações numa pasta temporária.</summary>
+    internal static void OverrideDataRoot(string? dir) { if (dir != null) Directory.CreateDirectory(dir); _dataRootOverride = dir; }
+
+    /// <summary>Cria a subpasta uma vez por caminho (em vez de chamar CreateDirectory a cada acesso).</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> Ensured = new(StringComparer.OrdinalIgnoreCase);
+    public static string Ensure(string dir)
+    {
+        if (!Ensured.ContainsKey(dir) || !Directory.Exists(dir)) { Directory.CreateDirectory(dir); Ensured[dir] = true; }
+        return dir;
     }
 }
 
@@ -402,7 +471,7 @@ public static class Native
             }
             if (MoveFileEx(path, null, MOVEFILE_DELAY_UNTIL_REBOOT)) n++;
         }
-        catch { }
+        catch (Exception swallowed) { Log.Swallowed(swallowed); }
         return n;
     }
 }

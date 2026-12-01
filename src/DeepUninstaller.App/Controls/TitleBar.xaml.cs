@@ -1,3 +1,4 @@
+using DeepUninstaller.Core.Util;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
@@ -56,6 +57,6 @@ public partial class TitleBar : UserControl
             int dark = 1;    // DWMWA_USE_IMMERSIVE_DARK_MODE
             DwmSetWindowAttribute(hwnd, 20, ref dark, sizeof(int));
         }
-        catch { }
+        catch (Exception swallowed) { Log.Swallowed(swallowed); }
     }
 }

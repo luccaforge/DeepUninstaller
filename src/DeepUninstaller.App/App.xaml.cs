@@ -1,4 +1,5 @@
 ﻿using System.Security.Principal;
+using DeepUninstaller.Core.Util;
 using System.Windows;
 using DeepUninstaller.Core.Actions;
 
@@ -21,7 +22,7 @@ public partial class App : Application
 
     public static void LogCrash(Exception? ex)
     {
-        try { System.IO.File.AppendAllText(CrashLog, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {ex}\r\n\r\n"); } catch { }
+        try { System.IO.File.AppendAllText(CrashLog, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {ex}\r\n\r\n"); } catch (Exception swallowed) { Log.Swallowed(swallowed); }
     }
 
     protected override void OnStartup(StartupEventArgs e)
@@ -37,6 +38,6 @@ public partial class App : Application
         AppDomain.CurrentDomain.UnhandledException += (_, ex) => LogCrash(ex.ExceptionObject as Exception);
         TaskScheduler.UnobservedTaskException += (_, ex) => { LogCrash(ex.Exception); ex.SetObserved(); };
         // Limpa sessões antigas da quarentena em segundo plano.
-        _ = Task.Run(() => { try { QuarantineManager.AutoPurge(Settings.AutoPurgeDays); } catch { } });
+        _ = Task.Run(() => { try { QuarantineManager.AutoPurge(Settings.AutoPurgeDays); } catch (Exception swallowed) { Log.Swallowed(swallowed); } });
     }
 }

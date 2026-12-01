@@ -48,7 +48,7 @@ public sealed class Evidence
     private bool ReferencesFile(string? data)
     {
         if (string.IsNullOrEmpty(data)) return false;
-        var text = Environment.ExpandEnvironmentVariables(data).Replace('/', '\\');
+        var text = UserContext.ExpandForUser(data).Replace('/', '\\');
         return ExtraFiles.Any(f => text.Contains(f, StringComparison.OrdinalIgnoreCase));
     }
 }
@@ -293,7 +293,7 @@ public static partial class EvidenceBuilder
                     }
                 }
             }
-            catch { }
+            catch (Exception swallowed) { Log.Swallowed(swallowed); }
         }
 
         // Um nome que também é de outro programa não serve como evidência.

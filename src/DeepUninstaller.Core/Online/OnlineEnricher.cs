@@ -75,7 +75,7 @@ public sealed class OnlineEnricher
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
-        catch { }
+        catch (Exception swallowed) { Log.Swallowed(swallowed); }
         return lines;
     }
 

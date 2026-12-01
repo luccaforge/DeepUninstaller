@@ -59,7 +59,7 @@ public static partial class WikidataSource
             logo = FirstString(claims, "P154");
             devId = FirstEntityId(claims, "P178") ?? FirstEntityId(claims, "P123");
         }
-        catch { }
+        catch (Exception swallowed) { Log.Swallowed(swallowed); }
 
         string? developer = null;
         if (devId != null)
@@ -72,7 +72,7 @@ public static partial class WikidataSource
                     using var doc = JsonDocument.Parse(dev.Value!);
                     developer = doc.RootElement.GetProperty("entities").GetProperty(devId).GetProperty("labels").GetProperty("en").GetProperty("value").GetString();
                 }
-                catch { }
+                catch (Exception swallowed) { Log.Swallowed(swallowed); }
             }
         }
 
@@ -101,7 +101,7 @@ public static partial class WikidataSource
     {
         if (!claims.TryGetProperty(prop, out var arr)) return null;
         foreach (var c in arr.EnumerateArray())
-            try { var v = c.GetProperty("mainsnak").GetProperty("datavalue").GetProperty("value"); if (v.ValueKind == JsonValueKind.String) return v.GetString(); } catch { }
+            try { var v = c.GetProperty("mainsnak").GetProperty("datavalue").GetProperty("value"); if (v.ValueKind == JsonValueKind.String) return v.GetString(); } catch (Exception swallowed) { Log.Swallowed(swallowed); }
         return null;
     }
 
@@ -109,7 +109,7 @@ public static partial class WikidataSource
     {
         if (!claims.TryGetProperty(prop, out var arr)) return null;
         foreach (var c in arr.EnumerateArray())
-            try { return c.GetProperty("mainsnak").GetProperty("datavalue").GetProperty("value").GetProperty("id").GetString(); } catch { }
+            try { return c.GetProperty("mainsnak").GetProperty("datavalue").GetProperty("value").GetProperty("id").GetString(); } catch (Exception swallowed) { Log.Swallowed(swallowed); }
         return null;
     }
 }

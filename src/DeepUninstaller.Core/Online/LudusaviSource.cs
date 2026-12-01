@@ -28,20 +28,33 @@ public sealed class GameEntry
 /// </summary>
 public static class LudusaviSource
 {
-    public const string ManifestUrl = "https://raw.githubusercontent.com/mtkennerly/ludusavi-manifest/master/data/manifest.yaml";
-    public static readonly TimeSpan MaxAge = TimeSpan.FromDays(60);
+    // A lista define CAMINHOS A REMOVER, então nunca é baixada do "master": usamos uma versão fixa (commit) e
+    // conferimos o SHA-256 do arquivo. Se o repositório for alterado ou comprometido, o arquivo não bate e é descartado.
+    // Para atualizar: escolha um commit com algumas semanas de idade, baixe o arquivo e troque os dois valores abaixo.
+    public const string ManifestCommit = "7503d7d7f9e72ef2db8f1915375a390c75f82c7e"; // 16/11/2026
+    public const string ManifestSha256 = "c5442a0ebc60904e80c1376495d89061a740e1ab1d31316fd8d953964b721b95";
+    public const string ManifestUrl = "https://raw.githubusercontent.com/mtkennerly/ludusavi-manifest/" + ManifestCommit + "/data/manifest.yaml";
     private static readonly SemaphoreSlim BuildLock = new(1);
 
     public static string IndexPath(OnlineCache cache) => Path.Combine(cache.Folder, "ludusavi", "index.jsonl");
+    private static string VersionPath(OnlineCache cache) => IndexPath(cache) + ".version";
 
+    /// <summary>Índice já montado a partir da versão fixada da lista.</summary>
     public static bool HasFreshIndex(OnlineCache cache)
     {
         try
         {
             var f = new FileInfo(IndexPath(cache));
-            return f.Exists && f.Length > 1000 && DateTime.UtcNow - f.LastWriteTimeUtc < MaxAge;
+            return f.Exists && f.Length > 1000 && File.Exists(VersionPath(cache)) && File.ReadAllText(VersionPath(cache)).Trim() == ManifestSha256;
         }
         catch { return false; }
+    }
+
+    internal static bool VerifySha256(string file, string expectedHex)
+    {
+        using var fs = File.OpenRead(file);
+        var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(fs));
+        return hash.Equals(expectedHex, StringComparison.OrdinalIgnoreCase);
     }
 
     public static bool HasAnyIndex(OnlineCache cache) => File.Exists(IndexPath(cache));
@@ -59,16 +72,23 @@ public static class LudusaviSource
             var yaml = Path.Combine(dir, "manifest.yaml");
             progress?.Report("Baixando a lista de saves dos jogos (só na primeira vez)…");
             if (!await client.DownloadFileAsync(ManifestUrl, yaml, progress, ct)) return HasAnyIndex(cache);
+            if (!VerifySha256(yaml, ManifestSha256))
+            {
+                Log.Error($"A lista de saves baixada de {ManifestUrl} não confere com o SHA-256 esperado — descartada.");
+                try { File.Delete(yaml); } catch (Exception swallowed) { Log.Swallowed(swallowed); }
+                return HasAnyIndex(cache);
+            }
             progress?.Report("Preparando a lista de saves dos jogos…");
             var tmp = IndexPath(cache) + ".tmp";
             var count = await Task.Run(() => BuildIndex(yaml, tmp), ct);
-            try { File.Delete(yaml); } catch { }
-            if (count < 100) { try { File.Delete(tmp); } catch { } return HasAnyIndex(cache); }
+            try { File.Delete(yaml); } catch (Exception swallowed) { Log.Swallowed(swallowed); }
+            if (count < 100) { try { File.Delete(tmp); } catch (Exception swallowed) { Log.Swallowed(swallowed); } return HasAnyIndex(cache); }
             File.Move(tmp, IndexPath(cache), true);
+            File.WriteAllText(VersionPath(cache), ManifestSha256);
             return true;
         }
         catch (OperationCanceledException) { throw; }
-        catch { return HasAnyIndex(cache); }
+        catch (Exception ex) { Log.Warn("Falha ao preparar a lista de saves", ex); return HasAnyIndex(cache); }
         finally { BuildLock.Release(); }
     }
 
@@ -206,7 +226,7 @@ public static class LudusaviSource
                 }
             }
         }
-        catch { }
+        catch (Exception swallowed) { Log.Swallowed(swallowed); }
         return byDir;
     }
 

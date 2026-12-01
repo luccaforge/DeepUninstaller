@@ -52,7 +52,7 @@ public partial class AppItem : ObservableObject
             if (bmp is null) return;
             System.Windows.Application.Current.Dispatcher.Invoke(() => Icon ??= bmp);
         }
-        catch { }
+        catch (Exception swallowed) { Log.Swallowed(swallowed); }
     }
 
     private static SolidColorBrush B(string hex) { var b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex)); b.Freeze(); return b; }
@@ -69,7 +69,7 @@ public partial class AppItem : ObservableObject
             }
             Icon ??= ExeIcon(App);
         }
-        catch { }
+        catch (Exception swallowed) { Log.Swallowed(swallowed); }
     }
 
     private static (string? icon, string? header) SteamArt(string appid)
@@ -135,7 +135,7 @@ public partial class AppItem : ObservableObject
                     .FirstOrDefault(f => !Path.GetFileName(f).StartsWith("unins", StringComparison.OrdinalIgnoreCase));
                 if (exe != null) candidates.Add((exe, 0));
             }
-            catch { }
+            catch (Exception swallowed) { Log.Swallowed(swallowed); }
         }
         var uninst = PathUtil.ExtractExePath(app.UninstallString);
         if (uninst != null && !uninst.Contains("msiexec", StringComparison.OrdinalIgnoreCase)) candidates.Add((uninst, 0));

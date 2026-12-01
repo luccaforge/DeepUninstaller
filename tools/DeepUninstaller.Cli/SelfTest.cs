@@ -132,9 +132,9 @@ public static class SelfTest
         var regKey = @"Software\" + PName;
         void Clean()
         {
-            try { if (Directory.Exists(root)) Directory.Delete(root, true); } catch { }
-            try { if (Directory.Exists(roaming)) Directory.Delete(roaming, true); } catch { }
-            try { Registry.CurrentUser.DeleteSubKeyTree(regKey, false); } catch { }
+            try { if (Directory.Exists(root)) Directory.Delete(root, true); } catch (Exception swallowed) { Log.Swallowed(swallowed); }
+            try { if (Directory.Exists(roaming)) Directory.Delete(roaming, true); } catch (Exception swallowed) { Log.Swallowed(swallowed); }
+            try { Registry.CurrentUser.DeleteSubKeyTree(regKey, false); } catch (Exception swallowed) { Log.Swallowed(swallowed); }
         }
         Clean();
         try
@@ -185,9 +185,9 @@ public static class SelfTest
         var regKey = @"Software\" + GName;
         void Clean()
         {
-            try { if (Directory.Exists(roaming)) Directory.Delete(roaming, true); } catch { }
-            try { Registry.CurrentUser.DeleteSubKeyTree(regKey, false); } catch { }
-            try { Registry.CurrentUser.DeleteSubKeyTree(GUninstKey, false); } catch { }
+            try { if (Directory.Exists(roaming)) Directory.Delete(roaming, true); } catch (Exception swallowed) { Log.Swallowed(swallowed); }
+            try { Registry.CurrentUser.DeleteSubKeyTree(regKey, false); } catch (Exception swallowed) { Log.Swallowed(swallowed); }
+            try { Registry.CurrentUser.DeleteSubKeyTree(GUninstKey, false); } catch (Exception swallowed) { Log.Swallowed(swallowed); }
         }
         Clean();
         try
@@ -233,9 +233,9 @@ public static class SelfTest
 
     static void Cleanup(string[] paths, string[] decoys)
     {
-        foreach (var p in paths.Concat(decoys)) try { if (Directory.Exists(p)) Directory.Delete(p, true); } catch { }
+        foreach (var p in paths.Concat(decoys)) try { if (Directory.Exists(p)) Directory.Delete(p, true); } catch (Exception swallowed) { Log.Swallowed(swallowed); }
         foreach (var k in new[] { UninstKey, @"Software\" + Name, @"Software\Classes\dutestefantasma" })
-            try { Registry.CurrentUser.DeleteSubKeyTree(k, false); } catch { }
-        try { using var r = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", true); r?.DeleteValue("DUTesteFantasma", false); } catch { }
+            try { Registry.CurrentUser.DeleteSubKeyTree(k, false); } catch (Exception swallowed) { Log.Swallowed(swallowed); }
+        try { using var r = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", true); r?.DeleteValue("DUTesteFantasma", false); } catch (Exception swallowed) { Log.Swallowed(swallowed); }
     }
 }

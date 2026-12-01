@@ -221,7 +221,7 @@ public static partial class PortableInventory
         foreach (var f in extra ?? Array.Empty<string>()) R(f, 3, true);
         foreach (var d in DriveInfo.GetDrives())
         {
-            try { if (d.DriveType == DriveType.Fixed && d.IsReady) R(d.RootDirectory.FullName, 2, false); } catch { }
+            try { if (d.DriveType == DriveType.Fixed && d.IsReady) R(d.RootDirectory.FullName, 2, false); } catch (Exception swallowed) { Log.Swallowed(swallowed); }
         }
         return roots;
     }
@@ -246,7 +246,7 @@ public static partial class PortableInventory
                 else if (m == ".sln") { if (Directory.EnumerateFiles(dir, "*.sln", PathUtil.Shallow).Any()) return true; }
                 else if (File.Exists(Path.Combine(dir, m))) return true;
             }
-            catch { }
+            catch (Exception swallowed) { Log.Swallowed(swallowed); }
         }
         var n = dir.Replace('/', '\\');
         return n.Contains(@"\bin\Debug", StringComparison.OrdinalIgnoreCase) || n.Contains(@"\bin\Release", StringComparison.OrdinalIgnoreCase);

@@ -43,8 +43,8 @@ internal sealed class Snapshot
 /// <summary>Tira uma "foto" do sistema antes e depois de instalar algo e grava a diferença.</summary>
 public static class InstallMonitor
 {
-    private static string MonitorDir { get { var d = Path.Combine(KnownDirs.DataRoot, "Monitor"); Directory.CreateDirectory(d); return d; } }
-    public static string TracesDir { get { var d = Path.Combine(KnownDirs.DataRoot, "Traces"); Directory.CreateDirectory(d); return d; } }
+    private static string MonitorDir => KnownDirs.Ensure(Path.Combine(KnownDirs.DataRoot, "Monitor"));
+    public static string TracesDir => KnownDirs.Ensure(Path.Combine(KnownDirs.DataRoot, "Traces"));
     private static string PendingFile => Path.Combine(MonitorDir, "pending.json.gz");
 
     public static bool HasPending => File.Exists(PendingFile);
@@ -114,7 +114,7 @@ public static class InstallMonitor
         foreach (var d in new[] { KnownDirs.Desktop, KnownDirs.PublicDesktop })
             foreach (var f in PathUtil.Files(d)) s.Files.Add(f);
         foreach (var d in new[] { KnownDirs.StartMenuPrograms, KnownDirs.CommonStartMenuPrograms })
-            try { foreach (var f in Directory.EnumerateFiles(d, "*.lnk", PathUtil.Deep)) s.Files.Add(f); } catch { }
+            try { foreach (var f in Directory.EnumerateFiles(d, "*.lnk", PathUtil.Deep)) s.Files.Add(f); } catch (Exception swallowed) { Log.Swallowed(swallowed); }
 
         progress?.Report("Lendo o registro...");
         foreach (var root in new[] { @"HKCU\Software", @"HKLM\SOFTWARE", @"HKLM\SOFTWARE\WOW6432Node" })
@@ -134,7 +134,7 @@ public static class InstallMonitor
             foreach (var v in k.GetValueNames()) s.Values.Add(run + "|" + v);
         }
         foreach (var svc in RegUtil.SubKeys(@"HKLM\SYSTEM\CurrentControlSet\Services")) s.Services.Add(svc);
-        try { foreach (var t in Directory.EnumerateFiles(KnownDirs.TasksDir, "*", PathUtil.Deep)) s.Tasks.Add(t[KnownDirs.TasksDir.Length..]); } catch { }
+        try { foreach (var t in Directory.EnumerateFiles(KnownDirs.TasksDir, "*", PathUtil.Deep)) s.Tasks.Add(t[KnownDirs.TasksDir.Length..]); } catch (Exception swallowed) { Log.Swallowed(swallowed); }
         return s;
     }
 
@@ -206,7 +206,7 @@ public static class InstallMonitor
         progress?.Report($"Foto inicial salva ({s.Dirs.Count:N0} pastas, {s.Keys.Count:N0} chaves). Agora instale o programa.");
     }, ct);
 
-    public static void CancelPending() { try { File.Delete(PendingFile); } catch { } }
+    public static void CancelPending() { try { File.Delete(PendingFile); } catch (Exception swallowed) { Log.Swallowed(swallowed); } }
 
     /// <summary>Conclui a foto pendente. Se ela veio do vigia automático e nada parecido com uma instalação apareceu, devolve null e descarta.</summary>
     public static Task<InstallTrace?> FinishAsync(IProgress<string>? progress = null, CancellationToken ct = default) => Task.Run<InstallTrace?>(() =>
@@ -280,7 +280,7 @@ public static class InstallMonitor
                 var t = JsonSerializer.Deserialize<InstallTrace>(File.ReadAllText(f));
                 if (t != null) { t.FilePath = f; list.Add(t); }
             }
-            catch { }
+            catch (Exception swallowed) { Log.Swallowed(swallowed); }
         }
         return list.OrderByDescending(t => t.CreatedUtc).ToList();
     }

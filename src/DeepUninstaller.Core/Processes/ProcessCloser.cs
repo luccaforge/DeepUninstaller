@@ -1,3 +1,4 @@
+using DeepUninstaller.Core.Util;
 using System.Diagnostics;
 using System.ServiceProcess;
 
@@ -63,7 +64,7 @@ public static class ProcessCloser
                 using var sc = new ServiceController(svc.Name);
                 if (sc.CanStop) { sc.Stop(); sc.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(6)); }
             }
-            catch { }
+            catch (Exception swallowed) { Log.Swallowed(swallowed); }
         }
 
         // 2) Processos
@@ -85,7 +86,7 @@ public static class ProcessCloser
         bool windowed = g.HasWindow;
         if (windowed)
         {
-            foreach (var (p, info) in live.Where(x => x.info.HasWindow)) { try { p.CloseMainWindow(); } catch { } }
+            foreach (var (p, info) in live.Where(x => x.info.HasWindow)) { try { p.CloseMainWindow(); } catch (Exception swallowed) { Log.Swallowed(swallowed); } }
             var deadline = DateTime.UtcNow.AddSeconds(4);
             while (DateTime.UtcNow < deadline && live.Any(x => x.info.HasWindow && !Exited(x.proc))) Thread.Sleep(150);
         }

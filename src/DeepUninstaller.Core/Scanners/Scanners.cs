@@ -206,7 +206,7 @@ public sealed class RegistryScanner : IScanner
             foreach (var n in names)
             {
                 string? data = null;
-                try { data = k.GetValue(n, null, RegistryValueOptions.DoNotExpandEnvironmentNames)?.ToString(); } catch { }
+                try { data = k.GetValue(n, null, RegistryValueOptions.DoNotExpandEnvironmentNames)?.ToString(); } catch (Exception swallowed) { Log.Swallowed(swallowed); }
                 bool hit = byName ? ev.References(n) : ev.References(data);
                 if (!hit && key.EndsWith("StartupApproved\\Run")) hit = r.Any(x => x.ValueName == n);
                 if (!hit && !byName && key.Contains("Run", StringComparison.Ordinal))
@@ -373,7 +373,7 @@ public sealed partial class ShortcutScanner : IScanner
         var results = new List<Finding>();
         var dirs = new[] { KnownDirs.Desktop, KnownDirs.PublicDesktop, KnownDirs.StartMenuPrograms, KnownDirs.CommonStartMenuPrograms, KnownDirs.TaskbarPins };
         dynamic? shell = null;
-        try { shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")!); } catch { }
+        try { shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")!); } catch (Exception swallowed) { Log.Swallowed(swallowed); }
         var steamRx = ev.App.Source == AppSource.Steam ? new Regex($@"steam://(rungameid|run|launch)/{ev.App.StoreId}(?!\d)", RegexOptions.IgnoreCase) : null;
 
         foreach (var d in dirs.Where(Directory.Exists))
@@ -387,11 +387,11 @@ public sealed partial class ShortcutScanner : IScanner
                 string? target = null;
                 if (file.EndsWith(".url", StringComparison.OrdinalIgnoreCase))
                 {
-                    try { target = File.ReadAllText(file); } catch { }
+                    try { target = File.ReadAllText(file); } catch (Exception swallowed) { Log.Swallowed(swallowed); }
                 }
                 else if (shell != null)
                 {
-                    try { var sc = shell.CreateShortcut(file); target = (string)sc.TargetPath + " " + (string)sc.Arguments; } catch { }
+                    try { var sc = shell.CreateShortcut(file); target = (string)sc.TargetPath + " " + (string)sc.Arguments; } catch (Exception swallowed) { Log.Swallowed(swallowed); }
                 }
                 var tok = TextNorm.Compact(Path.GetFileNameWithoutExtension(file));
                 var isWebLink = file.EndsWith(".url", StringComparison.OrdinalIgnoreCase) && target != null
@@ -488,7 +488,7 @@ public sealed class StoreExtrasScanner : IScanner
                 if (text.Contains($"\"{app.StoreId}\"", StringComparison.OrdinalIgnoreCase))
                     r.Add(F.Make(FindingKind.LauncherEntry, dat, app.StoreId, FindingCategory.StoreContent, 100, "Registro do jogo na lista de instalados da Epic"));
             }
-            catch { }
+            catch (Exception swallowed) { Log.Swallowed(swallowed); }
         }
     }
 
@@ -691,6 +691,7 @@ public static class ScanEngine
 
     public static async Task<List<Finding>> RunAsync(Evidence ev, IProgress<string>? progress = null, CancellationToken ct = default)
     {
+        ProtectionList.Invalidate(); // bibliotecas/unidades novas desde a última varredura também ficam protegidas
         var scanners = DefaultScanners();
         var tasks = scanners.Select(s => Task.Run(() =>
         {
@@ -710,6 +711,8 @@ public static class ScanEngine
         foreach (var f in merged)
         {
             RiskClassifier.Classify(f, ev);
+            // Caminho que só uma lista da internet documenta nunca é "Seguro": a lista pode estar errada (ou ter sido adulterada).
+            if (f.FromWeb && f.Risk == RiskLevel.Safe) { f.Risk = RiskLevel.Caution; f.RiskReason = "Local documentado só por uma lista da internet — confira antes de remover"; }
             // Fantasmas (programa já removido) e itens só documentados na web: nunca pré-marcados.
             f.SuggestedSelected = !f.IsBlocked && f.Risk == RiskLevel.Safe && f.Category != FindingCategory.Saves && !f.FromWeb && !ev.App.IsGhost;
         }

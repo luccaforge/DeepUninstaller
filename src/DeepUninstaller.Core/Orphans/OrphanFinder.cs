@@ -286,7 +286,7 @@ public static partial class OrphanFinder
                 }
             }
             catch (OperationCanceledException) { throw; }
-            catch { }
+            catch (Exception swallowed) { Log.Swallowed(swallowed); }
             var n = Interlocked.Increment(ref done);
             progress?.Report($"Analisando sobras… {n}/{Math.Min(ghosts.Count, 150)}");
         });

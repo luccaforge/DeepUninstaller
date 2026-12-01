@@ -164,6 +164,8 @@ public partial class UninstallWindow : Window
         var warnings = new List<string>(_ev.Warnings);
         var launcher = NativeUninstaller.LauncherRunningWarning(_app);
         if (launcher != null) warnings.Insert(0, launcher);
+        var suspicious = NativeUninstaller.SuspiciousUninstallerWarning(_app);
+        if (suspicious != null) warnings.Insert(0, suspicious);
         if (!App.IsAdmin) warnings.Insert(0, "Sem permissão de administrador: parte das sobras não poderá ser removida.");
         if (_app.IsGhost) warnings.Insert(0, "Este programa já foi removido. Estas são só as SOBRAS que ele deixou — nada vem marcado, revise com calma. Pastas de dados podem ter saves ou configurações.");
         if (_app.IsPortable) warnings.Insert(0, "Programa solto (sem instalação): a pasta/arquivo dele será movida para a quarentena junto com as sobras. Dá para restaurar depois.");
@@ -288,7 +290,9 @@ public partial class UninstallWindow : Window
         ShowWait("Aguardando o desinstalador oficial terminar. Se ele travar ou você cancelar, clique em Continuar para procurar as sobras mesmo assim.", cts);
         try
         {
-            var code = await NativeUninstaller.RunAsync(psi, cts.Token);
+            if (NativeUninstaller.IsPerUser(_app))
+                Log("Programa instalado só para o seu usuário: o desinstalador dele roda SEM privilégio de administrador (a limpeza das sobras continua completa).");
+            var code = await NativeUninstaller.RunAsync(_app, psi, cts.Token);
             Log($"O desinstalador terminou (código {code?.ToString() ?? "?"}).");
         }
         catch (OperationCanceledException) { Log("Espera pelo desinstalador interrompida."); }
@@ -530,6 +534,6 @@ public partial class UninstallWindow : Window
     {
         if (_busy && !Dialog.Confirm(this, "Operação em andamento", "Fechar agora pode deixar a remoção pela metade. Fechar mesmo assim?", "Fechar", "Voltar", DialogKind.Warning))
             { e.Cancel = true; return; }
-        try { _closeCts.Cancel(); } catch { }
+        try { _closeCts.Cancel(); } catch (Exception swallowed) { DeepUninstaller.Core.Util.Log.Swallowed(swallowed); }
     }
 }

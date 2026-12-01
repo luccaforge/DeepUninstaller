@@ -1,3 +1,4 @@
+using DeepUninstaller.Core.Util;
 using System.Diagnostics;
 using System.IO.Compression;
 using System.Reflection;
@@ -131,13 +132,13 @@ static class Installer
         }
 
         p.Report((70, "Limpando o registro…"));
-        try { Registry.LocalMachine.DeleteSubKeyTree(RegKey, false); } catch { }
+        try { Registry.LocalMachine.DeleteSubKeyTree(RegKey, false); } catch (Exception swallowed) { Log.Swallowed(swallowed); }
 
         if (purgeData)
         {
             p.Report((85, "Apagando dados…"));
             var data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), AppName);
-            try { if (Directory.Exists(data)) Directory.Delete(data, true); } catch { }
+            try { if (Directory.Exists(data)) Directory.Delete(data, true); } catch (Exception swallowed) { Log.Swallowed(swallowed); }
         }
 
         // o Uninstall.exe não consegue apagar a si mesmo: um cmd oculto faz isso depois que ele fechar
@@ -163,7 +164,7 @@ static class Installer
         }
     }
 
-    static void TryDelete(string path) { try { File.Delete(path); } catch { } }
+    static void TryDelete(string path) { try { File.Delete(path); } catch (Exception swallowed) { Log.Swallowed(swallowed); } }
 
     static void CreateShortcut(string lnk, string target, string workDir)
     {

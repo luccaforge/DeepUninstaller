@@ -43,7 +43,7 @@ public sealed class ConfigIndex
                 if (file.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) ix.AddJsonPaths(text, label);
                 else ix.Texts.Add(new ConfigText(text, label, Strong: true));
             }
-            catch { }
+            catch (Exception swallowed) { Log.Swallowed(swallowed); }
         }
         return ix;
     }
@@ -96,7 +96,7 @@ public sealed class ConfigIndex
             Collect(doc.RootElement, false, strong, 0);
             foreach (var s in strong) Texts.Add(new ConfigText(s, source + " (servidor MCP/ferramenta)", Strong: true));
         }
-        catch { }
+        catch (Exception swallowed) { Log.Swallowed(swallowed); }
         if (json.Length <= 2_000_000) Texts.Add(new ConfigText(json.Replace(@"\\", @"\"), source, Strong: false));
     }
 

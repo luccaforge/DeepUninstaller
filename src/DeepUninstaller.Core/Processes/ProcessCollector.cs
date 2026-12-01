@@ -1,3 +1,4 @@
+using DeepUninstaller.Core.Util;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Management;
@@ -70,7 +71,7 @@ public sealed class ProcessCollector
                 if (string.IsNullOrEmpty(info.ExePath)) info.ExePath = null;
                 list.Add(info);
             }
-            catch { }
+            catch (Exception swallowed) { Log.Swallowed(swallowed); }
             finally { p.Dispose(); }
         }
         _prevCpu = cpuNow; _prevTs = ts;
@@ -97,7 +98,7 @@ public sealed class ProcessCollector
                 if (p.Id == 0) continue;
                 d[(p.Id, SafeGet(() => p.StartTime.Ticks))] = SafeGet(() => p.TotalProcessorTime.TotalSeconds);
             }
-            catch { }
+            catch (Exception swallowed) { Log.Swallowed(swallowed); }
             finally { p.Dispose(); }
         }
         _prevCpu = d; _prevTs = Stopwatch.GetTimestamp();
@@ -148,11 +149,11 @@ public sealed class ProcessCollector
                     if (o["ProcessId"] is uint pid)
                         d[(int)pid] = (o["ParentProcessId"] is uint pp ? (int)pp : 0, o["ExecutablePath"] as string, o["CommandLine"] as string);
                 }
-                catch { }
+                catch (Exception swallowed) { Log.Swallowed(swallowed); }
                 finally { o.Dispose(); }
             }
         }
-        catch { }
+        catch (Exception swallowed) { Log.Swallowed(swallowed); }
         return d;
     }
 
@@ -168,11 +169,11 @@ public sealed class ProcessCollector
                 {
                     if (o["IDProcess"] is uint pid && pid != 0 && o["WorkingSetPrivate"] is ulong ws) d[(int)pid] = (long)ws;
                 }
-                catch { }
+                catch (Exception swallowed) { Log.Swallowed(swallowed); }
                 finally { o.Dispose(); }
             }
         }
-        catch { }
+        catch (Exception swallowed) { Log.Swallowed(swallowed); }
         return d;
     }
 
@@ -199,11 +200,11 @@ public sealed class ProcessCollector
                     if (!byPid.TryGetValue(pid, out var l)) byPid[pid] = l = new();
                     l.Add(svc);
                 }
-                catch { }
+                catch (Exception swallowed) { Log.Swallowed(swallowed); }
                 finally { o.Dispose(); }
             }
         }
-        catch { }
+        catch (Exception swallowed) { Log.Swallowed(swallowed); }
         return (all, byPid);
     }
 
@@ -257,7 +258,7 @@ public sealed class ProcessCollector
                 // Fica com a janela mais relevante do processo: em primeiro plano > aberta > minimizada.
                 if (!map.TryGetValue((int)pid, out var old) || Rank(win) > Rank(old)) map[(int)pid] = win;
             }
-            catch { }
+            catch (Exception swallowed) { Log.Swallowed(swallowed); }
             return true;
         }, IntPtr.Zero);
         return map;
@@ -298,8 +299,7 @@ public sealed class ProcessCollector
         {
             try
             {
-                using var baseKey = RegistryKey.OpenBaseKey(hive, RegistryView.Registry64);
-                using var k = baseKey.OpenSubKey(path);
+                using var k = RegUtil.Open((hive == RegistryHive.CurrentUser ? "HKCU\\" : "HKLM\\") + path);
                 if (k == null) continue;
                 foreach (var name in k.GetValueNames())
                 {
@@ -307,16 +307,16 @@ public sealed class ProcessCollector
                     if (exe != null) d.TryAdd(exe, $"{(hive == RegistryHive.CurrentUser ? "Run do usuário" : "Run")}: {name}");
                 }
             }
-            catch { }
+            catch (Exception swallowed) { Log.Swallowed(swallowed); }
         }
-        foreach (var folder in new[] { Environment.GetFolderPath(Environment.SpecialFolder.Startup), Environment.GetFolderPath(Environment.SpecialFolder.CommonStartup) })
+        foreach (var folder in new[] { KnownDirs.Startup, Environment.GetFolderPath(Environment.SpecialFolder.CommonStartup) })
         {
             try
             {
                 if (!Directory.Exists(folder)) continue;
                 foreach (var f in Directory.EnumerateFiles(folder, "*.exe")) d.TryAdd(f, "Pasta Inicializar");
             }
-            catch { }
+            catch (Exception swallowed) { Log.Swallowed(swallowed); }
         }
         return d;
     }
@@ -324,7 +324,7 @@ public sealed class ProcessCollector
     internal static string? ExtractExe(string? command)
     {
         if (string.IsNullOrWhiteSpace(command)) return null;
-        var s = Environment.ExpandEnvironmentVariables(command.Trim());
+        var s = UserContext.ExpandForUser(command.Trim());
         if (s.StartsWith('"')) { var end = s.IndexOf('"', 1); return end > 1 ? s[1..end] : null; }
         var i = s.IndexOf(".exe", StringComparison.OrdinalIgnoreCase);
         return i > 0 ? s[..(i + 4)] : null;
