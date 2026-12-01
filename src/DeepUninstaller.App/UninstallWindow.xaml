@@ -1,0 +1,381 @@
+<Window x:Class="DeepUninstaller.App.UninstallWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:c="clr-namespace:DeepUninstaller.App.Controls"
+        Icon="icon.ico" Title="Remover profundamente" Height="840" Width="1240" MinWidth="980" MinHeight="640"
+        WindowStartupLocation="CenterOwner" Background="{StaticResource Bg}" WindowStyle="None"
+        FontFamily="Segoe UI" FontSize="13" Foreground="{StaticResource Text}">
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="38" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False"/>
+    </WindowChrome.WindowChrome>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <!-- ================= CABEÇALHO ================= -->
+        <Grid Height="170" ClipToBounds="True">
+            <Border Background="{StaticResource HeroGradient}"/>
+            <Image x:Name="HeroImage" Stretch="UniformToFill" Opacity="0.45" RenderOptions.BitmapScalingMode="HighQuality">
+                <Image.Effect>
+                    <BlurEffect Radius="6"/>
+                </Image.Effect>
+            </Image>
+            <Border>
+                <Border.Background>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                        <GradientStop Color="#F2090D16" Offset="0"/>
+                        <GradientStop Color="#B3090D16" Offset="0.5"/>
+                        <GradientStop Color="#40090D16" Offset="1"/>
+                    </LinearGradientBrush>
+                </Border.Background>
+            </Border>
+            <Border VerticalAlignment="Bottom" Height="40">
+                <Border.Background>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                        <GradientStop Color="#00090D16" Offset="0"/>
+                        <GradientStop Color="#FF090D16" Offset="1"/>
+                    </LinearGradientBrush>
+                </Border.Background>
+            </Border>
+            <c:TitleBar VerticalAlignment="Top"/>
+            <DockPanel Margin="32,46,32,18">
+                <Border DockPanel.Dock="Left" Width="76" Height="76" CornerRadius="18" Background="{StaticResource AccentGradient}" Margin="0,0,20,0" VerticalAlignment="Center">
+                    <Grid>
+                        <TextBlock x:Name="HeroInitial" FontSize="32" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        <Border CornerRadius="17" Background="{StaticResource Card}" x:Name="HeroIconBox" Visibility="Collapsed">
+                            <Image x:Name="HeroIcon" Width="52" Height="52" RenderOptions.BitmapScalingMode="HighQuality"/>
+                        </Border>
+                    </Grid>
+                </Border>
+                <Border DockPanel.Dock="Right" x:Name="DryRunBadge" CornerRadius="14" Padding="14,6" VerticalAlignment="Center" Background="#33F59E0B" BorderBrush="#88F59E0B" BorderThickness="1">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="&#xE7B3;" Style="{StaticResource Glyph}" Foreground="#FBBF24" Margin="0,0,8,0"/>
+                        <TextBlock Text="MODO SIMULAÇÃO — nada será apagado" Foreground="#FCD34D" FontWeight="Bold" FontSize="12"/>
+                    </StackPanel>
+                </Border>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock x:Name="AppTitle" Style="{StaticResource H1}" FontSize="30" TextTrimming="CharacterEllipsis"/>
+                    <WrapPanel x:Name="AppPills" Margin="0,8,0,0"/>
+                </StackPanel>
+            </DockPanel>
+        </Grid>
+
+        <!-- ================= ETAPAS ================= -->
+        <Border Grid.Row="1" Padding="32,6,32,14">
+            <Grid x:Name="Stepper">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+            </Grid>
+        </Border>
+
+        <!-- ================= CONTEÚDO ================= -->
+        <Grid Grid.Row="2" Margin="32,0,32,22">
+
+            <!-- PASSO 1: OPÇÕES -->
+            <DockPanel x:Name="StepOptions">
+                <DockPanel DockPanel.Dock="Bottom" Margin="0,16,0,0" LastChildFill="False">
+                    <Button DockPanel.Dock="Right" x:Name="StartBtn" Style="{StaticResource PrimaryBtn}" Click="Start_Click" Padding="26,11" IsEnabled="False">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="Analisar e remover" Foreground="White" FontSize="14"/>
+                            <TextBlock Text="&#xE72A;" Style="{StaticResource Glyph}" Foreground="White" Margin="10,0,0,0"/>
+                        </StackPanel>
+                    </Button>
+                    <Button DockPanel.Dock="Right" Style="{StaticResource GhostBtn}" Content="Cancelar" Click="Cancel_Click"/>
+                </DockPanel>
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel>
+                        <ItemsControl x:Name="WarningsList">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Style="{StaticResource WarnBox}">
+                                        <DockPanel>
+                                            <TextBlock Text="&#xE7BA;" Style="{StaticResource Glyph}" Foreground="#F59E0B" Margin="0,0,12,0" VerticalAlignment="Top" Padding="0,2,0,0"/>
+                                            <TextBlock Text="{Binding}" TextWrapping="Wrap" Foreground="{StaticResource CautionText}"/>
+                                        </DockPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <Grid Margin="0,4,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="16"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel>
+                                <Border Style="{StaticResource CardBorder}">
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                                            <TextBlock Text="&#xE74D;" Style="{StaticResource Glyph}" Foreground="{StaticResource AccentText}" FontSize="16" Margin="0,0,10,0"/>
+                                            <TextBlock Text="Como remover" Style="{StaticResource H2}" Margin="0"/>
+                                        </StackPanel>
+                                        <CheckBox x:Name="RunNativeBox" Style="{StaticResource Switch}" IsChecked="True">
+                                            <TextBlock x:Name="RunNativeText" TextWrapping="Wrap"/>
+                                        </CheckBox>
+                                        <CheckBox x:Name="SilentBox" Style="{StaticResource Switch}" Margin="0,12,0,0">
+                                            <TextBlock Text="Modo silencioso (sem janelas do desinstalador, quando suportado)" TextWrapping="Wrap"/>
+                                        </CheckBox>
+                                        <TextBlock Style="{StaticResource Muted}" FontSize="12" Margin="0,14,0,0" LineHeight="18"
+                                                   Text="Depois, o DeepUninstaller procura tudo o que sobrou: AppData (Local, Roaming, LocalLow), ProgramData, Documentos, Jogos Salvos, Program Files, registro (chaves, COM, tipos de arquivo, firewall, inicialização), serviços, tarefas, atalhos, caches do Windows e conteúdo da loja (Workshop, mods, shader cache, saves na nuvem). Se o programa estiver atrelado a outro (ex.: jogo da Steam, plugin), só ele é removido — o programa principal fica intacto."/>
+                                    </StackPanel>
+                                </Border>
+                                <Border Style="{StaticResource CardBorder}" Margin="0,16,0,0">
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                                            <TextBlock Text="&#xE8F1;" Style="{StaticResource Glyph}" Foreground="#60A5FA" FontSize="16" Margin="0,0,10,0"/>
+                                            <TextBlock Text="Backup" Style="{StaticResource H2}" Margin="0"/>
+                                        </StackPanel>
+                                        <CheckBox x:Name="BackupProgramBox" Style="{StaticResource Switch}">
+                                            <StackPanel>
+                                                <TextBlock Text="Backup .zip do programa/jogo inteiro antes de remover"/>
+                                                <TextBlock x:Name="BackupProgramHint" FontSize="11.5" Foreground="{StaticResource Faint}"/>
+                                            </StackPanel>
+                                        </CheckBox>
+                                        <TextBlock Style="{StaticResource Muted}" FontSize="12" Margin="0,10,0,10" Text="O backup dos saves é oferecido na revisão, depois que eles forem encontrados."/>
+                                        <DockPanel>
+                                            <Button DockPanel.Dock="Right" Click="ChooseFolder_Click" Padding="12,8">
+                                                <TextBlock Text="&#xE838;" Style="{StaticResource Glyph}"/>
+                                            </Button>
+                                            <TextBox x:Name="BackupFolderBox"/>
+                                        </DockPanel>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="2">
+                                <Border Style="{StaticResource CardBorder}">
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                            <TextBlock Text="&#xE7B3;" Style="{StaticResource Glyph}" Foreground="#34D399" FontSize="16" Margin="0,0,10,0"/>
+                                            <TextBlock Text="Rastro de instalação" Style="{StaticResource H2}" Margin="0"/>
+                                        </StackPanel>
+                                        <TextBlock Style="{StaticResource Muted}" FontSize="12" Margin="0,0,0,10" Text="Se você monitorou a instalação, escolha o rastro: tudo o que o programa criou será encontrado com certeza total."/>
+                                        <ListBox x:Name="TraceList" Style="{StaticResource CardList}" ItemContainerStyle="{StaticResource PlainItem}" MaxHeight="150" DisplayMemberPath="Label"/>
+                                    </StackPanel>
+                                </Border>
+                                <Border Style="{StaticResource CardBorder}" Margin="0,16,0,0">
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                                            <TextBlock Text="&#xE721;" Style="{StaticResource Glyph}" Foreground="#F472B6" FontSize="16" Margin="0,0,10,0"/>
+                                            <TextBlock Text="O que vamos procurar" Style="{StaticResource H2}" Margin="0"/>
+                                        </StackPanel>
+                                        <TextBlock x:Name="EvidenceText" Style="{StaticResource Muted}" FontSize="12" LineHeight="19"/>
+                                        <ContentControl x:Name="EvidenceBusy" Style="{StaticResource BusyBar}" Margin="0,10,0,0"/>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+                        </Grid>
+                    </StackPanel>
+                </ScrollViewer>
+            </DockPanel>
+
+            <!-- PASSO 2: PROGRESSO -->
+            <DockPanel x:Name="StepProgress" Visibility="Collapsed">
+                <StackPanel DockPanel.Dock="Top">
+                    <TextBlock x:Name="ProgressTitle" Style="{StaticResource H1}" FontSize="22" Text="Trabalhando…"/>
+                    <ContentControl Style="{StaticResource BusyBar}" Margin="0,14,0,16"/>
+                    <Border x:Name="WaitPanel" Visibility="Collapsed" CornerRadius="12" Padding="18,14" Margin="0,0,0,14" Background="{StaticResource AccentSoft}" BorderBrush="{StaticResource AccentSoftBorder}" BorderThickness="1">
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource PrimaryBtn}" Content="Continuar" Click="WaitContinue_Click" VerticalAlignment="Center"/>
+                            <TextBlock Text="&#xE916;" Style="{StaticResource Glyph}" Foreground="{StaticResource AccentText}" FontSize="18" Margin="0,0,14,0"/>
+                            <TextBlock x:Name="WaitText" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{StaticResource Text}"/>
+                        </DockPanel>
+                    </Border>
+                </StackPanel>
+                <Border Style="{StaticResource CardBorder}" Padding="6">
+                    <ListBox x:Name="LogList" Style="{StaticResource CardList}" ItemContainerStyle="{StaticResource PlainItem}"
+                             FontFamily="Cascadia Mono, Consolas" FontSize="12" Foreground="#AEB6C6"/>
+                </Border>
+            </DockPanel>
+
+            <!-- PASSO 3: REVISÃO -->
+            <Grid x:Name="StepReview" Visibility="Collapsed">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <UniformGrid Columns="4" Margin="0,0,0,14">
+                    <Border Style="{StaticResource CardBorder}" Margin="0,0,12,0" Padding="16,12" Background="#0F22C55E" BorderBrush="#4422C55E">
+                        <StackPanel>
+                            <StackPanel Orientation="Horizontal"><Ellipse Width="8" Height="8" Fill="#22C55E" Margin="0,0,8,0"/><TextBlock Text="Seguros" Foreground="#86EFAC" FontWeight="SemiBold"/></StackPanel>
+                            <TextBlock x:Name="StatSafe" FontSize="28" FontWeight="Bold" FontFamily="{StaticResource Display}" Margin="0,2,0,0"/>
+                            <TextBlock x:Name="StatSafeHint" Text="evidência forte — vêm marcados" FontSize="11.5" Foreground="{StaticResource MutedBrush}"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource CardBorder}" Margin="0,0,12,0" Padding="16,12" Background="#0FF59E0B" BorderBrush="#44F59E0B">
+                        <StackPanel>
+                            <StackPanel Orientation="Horizontal"><Ellipse Width="8" Height="8" Fill="#F59E0B" Margin="0,0,8,0"/><TextBlock Text="Atenção" Foreground="#FCD34D" FontWeight="SemiBold"/></StackPanel>
+                            <TextBlock x:Name="StatCaution" FontSize="28" FontWeight="Bold" FontFamily="{StaticResource Display}" Margin="0,2,0,0"/>
+                            <TextBlock Text="saves ou só semelhança de nome" FontSize="11.5" Foreground="{StaticResource MutedBrush}"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource CardBorder}" Margin="0,0,12,0" Padding="16,12" Background="#0FEF4444" BorderBrush="#44EF4444">
+                        <StackPanel>
+                            <StackPanel Orientation="Horizontal"><Ellipse Width="8" Height="8" Fill="#EF4444" Margin="0,0,8,0"/><TextBlock Text="Perigosos" Foreground="{StaticResource DangerText}" FontWeight="SemiBold"/></StackPanel>
+                            <TextBlock x:Name="StatDanger" FontSize="28" FontWeight="Bold" FontFamily="{StaticResource Display}" Margin="0,2,0,0"/>
+                            <TextBlock Text="podem afetar outro programa" FontSize="11.5" Foreground="{StaticResource MutedBrush}"/>
+                        </StackPanel>
+                    </Border>
+                    <Border CornerRadius="12" Padding="16,12" Background="{StaticResource AccentGradient}">
+                        <StackPanel>
+                            <TextBlock Text="Selecionados" Foreground="#E6ECFF" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="StatSelected" FontSize="28" FontWeight="Bold" FontFamily="{StaticResource Display}" Foreground="White" Margin="0,2,0,0"/>
+                            <TextBlock x:Name="StatSelectedSize" FontSize="11.5" Foreground="#E0E7FF"/>
+                        </StackPanel>
+                    </Border>
+                </UniformGrid>
+
+                <DockPanel Grid.Row="1" Margin="0,0,0,12">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                        <Button Style="{StaticResource GhostBtn}" Click="SelectSafe_Click" Padding="10,6">
+                            <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE73E;" Style="{StaticResource Glyph}" Margin="0,0,6,0"/><TextBlock Text="Marcar os seguros"/></StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource GhostBtn}" Click="SelectAll_Click" Padding="10,6"
+                                ToolTip="Marca todos os itens liberados: Seguros e de Atenção. Os Perigosos só entram se “Desbloquear itens perigosos” estiver ligado. Itens “Bloqueado” nunca.">
+                            <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE73A;" Style="{StaticResource Glyph}" Margin="0,0,6,0"/><TextBlock Text="Marcar tudo"/></StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource GhostBtn}" Click="SelectNone_Click" Padding="10,6">
+                            <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE739;" Style="{StaticResource Glyph}" Margin="0,0,6,0"/><TextBlock Text="Desmarcar tudo"/></StackPanel>
+                        </Button>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal">
+                        <RadioButton Style="{StaticResource Chip}" GroupName="rf" Content="Todos" IsChecked="True" Tag="all" Checked="RiskFilter_Checked"/>
+                        <RadioButton Style="{StaticResource Chip}" GroupName="rf" Content="Seguros" Tag="safe" Checked="RiskFilter_Checked"/>
+                        <RadioButton Style="{StaticResource Chip}" GroupName="rf" Content="Atenção" Tag="caution" Checked="RiskFilter_Checked"/>
+                        <RadioButton Style="{StaticResource Chip}" GroupName="rf" Content="Perigosos" Tag="danger" Checked="RiskFilter_Checked"/>
+                        <RadioButton Style="{StaticResource Chip}" GroupName="rf" Content="Selecionados" Tag="sel" Checked="RiskFilter_Checked"/>
+                    </StackPanel>
+                </DockPanel>
+
+                <Grid Grid.Row="2">
+                    <ListBox x:Name="FindingsList" Style="{StaticResource CardList}" ItemContainerStyle="{StaticResource CardItem}"
+                             VirtualizingPanel.IsVirtualizingWhenGrouping="True" Padding="0,0,6,0">
+                        <ListBox.GroupStyle>
+                            <GroupStyle>
+                                <GroupStyle.HeaderTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Orientation="Horizontal" Margin="4,12,0,8">
+                                            <TextBlock Text="{Binding Name}" FontWeight="Bold" FontSize="13" Foreground="{StaticResource AccentText}"/>
+                                            <Border Style="{StaticResource Pill}" Background="{StaticResource AccentSoft}" Margin="10,0,0,0" Padding="7,0">
+                                                <TextBlock Text="{Binding ItemCount}" FontSize="11" Foreground="{StaticResource AccentText}"/>
+                                            </Border>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </GroupStyle.HeaderTemplate>
+                            </GroupStyle>
+                        </ListBox.GroupStyle>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <Grid ToolTip="{Binding Tooltip}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="30"/>
+                                        <ColumnDefinition Width="92"/>
+                                        <ColumnDefinition Width="30"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="80"/>
+                                        <ColumnDefinition Width="54"/>
+                                    </Grid.ColumnDefinitions>
+                                    <CheckBox IsChecked="{Binding IsChecked, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanCheck}" VerticalAlignment="Center"/>
+                                    <Border Grid.Column="1" Style="{StaticResource Pill}" Background="{Binding RiskSoft}" BorderBrush="{Binding RiskBrush}" BorderThickness="1">
+                                        <TextBlock Text="{Binding RiskLabel}" FontSize="11" FontWeight="SemiBold" Foreground="{Binding RiskBrush}"/>
+                                    </Border>
+                                    <TextBlock Grid.Column="2" Text="{Binding KindGlyph}" Style="{StaticResource Glyph}" Foreground="{StaticResource MutedBrush}" ToolTip="{Binding KindLabel}"/>
+                                    <StackPanel Grid.Column="3" Margin="4,0,10,0" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding ShortPath}" TextTrimming="CharacterEllipsis" FontSize="13"/>
+                                        <TextBlock Text="{Binding SubPath}" TextTrimming="CharacterEllipsis" FontSize="11" Foreground="{StaticResource Faint}">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Style.Triggers>
+                                                        <Trigger Property="Text" Value="">
+                                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                                        </Trigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                        <TextBlock Text="{Binding ReasonLine}" TextTrimming="CharacterEllipsis" FontSize="11.5" Foreground="{StaticResource MutedBrush}" Margin="0,1,0,0"/>
+                                    </StackPanel>
+                                    <TextBlock Grid.Column="4" Text="{Binding SizeLabel}" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}"/>
+                                    <TextBlock Grid.Column="5" Text="{Binding ConfidenceLabel}" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="{StaticResource Faint}" FontSize="12" ToolTip="Certeza de que pertence ao programa"/>
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                    <StackPanel x:Name="NothingFound" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed">
+                        <TextBlock Text="&#xE73E;" Style="{StaticResource Glyph}" FontSize="40" Foreground="#22C55E" HorizontalAlignment="Center"/>
+                        <TextBlock Text="Nenhuma sobra encontrada" Style="{StaticResource H2}" HorizontalAlignment="Center" Margin="0,10,0,0"/>
+                        <TextBlock Text="O programa não deixou nada reconhecível para trás." Style="{StaticResource Muted}" HorizontalAlignment="Center"/>
+                    </StackPanel>
+                </Grid>
+
+                <Border Grid.Row="3" Style="{StaticResource CardBorder}" Padding="18,12" Margin="0,14,0,0">
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Style="{StaticResource GhostBtn}" Content="Cancelar" Click="Cancel_Click"/>
+                            <Button x:Name="QuarantineBtn" Style="{StaticResource PrimaryBtn}" Click="Quarantine_Click" Padding="22,11">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="&#xE74D;" Style="{StaticResource Glyph}" Foreground="White" Margin="0,0,9,0"/>
+                                    <TextBlock x:Name="QuarantineBtnText" Foreground="White" FontSize="14"/>
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
+                        <StackPanel VerticalAlignment="Center">
+                            <CheckBox x:Name="BackupSavesBox">
+                                <TextBlock Text="Fazer backup .zip dos saves e dados do usuário selecionados antes" FontWeight="SemiBold"/>
+                            </CheckBox>
+                            <CheckBox x:Name="UnlockBox" Checked="Unlock_Changed" Unchecked="Unlock_Changed" Margin="0,8,0,0">
+                                <TextBlock Text="Desbloquear itens perigosos (só se você sabe o que está fazendo)" Foreground="{StaticResource DangerText}"/>
+                            </CheckBox>
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+            </Grid>
+
+            <!-- PASSO 4: RESULTADO -->
+            <DockPanel x:Name="StepResult" Visibility="Collapsed">
+                <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,18">
+                    <Border x:Name="ResultCircle" Width="64" Height="64" CornerRadius="32" Background="#2622C55E">
+                        <TextBlock x:Name="ResultGlyph" Text="&#xE73E;" Style="{StaticResource Glyph}" FontSize="28" Foreground="#22C55E" HorizontalAlignment="Center"/>
+                    </Border>
+                    <StackPanel Margin="18,0,0,0" VerticalAlignment="Center" MaxWidth="900">
+                        <TextBlock x:Name="ResultTitle" Style="{StaticResource H1}" FontSize="24"/>
+                        <TextBlock x:Name="ResultText" Style="{StaticResource Muted}" Margin="0,4,0,0"/>
+                    </StackPanel>
+                </StackPanel>
+                <DockPanel DockPanel.Dock="Bottom" Margin="0,16,0,0" LastChildFill="False">
+                    <Button DockPanel.Dock="Right" Style="{StaticResource PrimaryBtn}" Content="Concluir" Click="Close_Click" Padding="26,11"/>
+                    <Button DockPanel.Dock="Right" x:Name="RebootDeleteBtn" Click="RebootDelete_Click" Visibility="Collapsed">
+                        <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE777;" Style="{StaticResource Glyph}" Margin="0,0,8,0"/><TextBlock Text="Apagar os que falharam ao reiniciar"/></StackPanel>
+                    </Button>
+                </DockPanel>
+                <Border Style="{StaticResource CardBorder}" Padding="6">
+                    <ListBox x:Name="ResultList" Style="{StaticResource CardList}" ItemContainerStyle="{StaticResource PlainItem}">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <DockPanel>
+                                    <TextBlock DockPanel.Dock="Left" Width="110" Text="{Binding StatusLabel}" Foreground="{StaticResource MutedBrush}" FontWeight="SemiBold"/>
+                                    <TextBlock DockPanel.Dock="Right" Text="{Binding Error}" Foreground="{StaticResource DangerText}" Margin="10,0,0,0" MaxWidth="380" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock Text="{Binding DisplayPath}" TextTrimming="CharacterEllipsis" ToolTip="{Binding DisplayPath}"/>
+                                </DockPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </Border>
+            </DockPanel>
+        </Grid>
+    </Grid>
+</Window>

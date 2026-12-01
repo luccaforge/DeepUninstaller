@@ -1,0 +1,45 @@
+using System.Windows;
+using System.Windows.Input;
+using System.Windows.Media;
+
+namespace DeepUninstaller.App;
+
+public enum DialogKind { Info, Question, Warning, Danger, Success }
+
+/// <summary>Caixa de diálogo no tema escuro (substitui o MessageBox cinza do Windows).</summary>
+public partial class Dialog : Window
+{
+    private Dialog(Window? owner, string title, string message, DialogKind kind, string okText, string? cancelText)
+    {
+        InitializeComponent();
+        if (owner is { IsLoaded: true }) Owner = owner; else WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        TitleText.Text = title;
+        MessageText.Text = message;
+        OkBtn.Content = okText;
+        if (cancelText is null) CancelBtn.Visibility = Visibility.Collapsed; else CancelBtn.Content = cancelText;
+
+        var (glyph, color) = kind switch
+        {
+            DialogKind.Warning => ("", "#F59E0B"),
+            DialogKind.Danger => ("", "#EF4444"),
+            DialogKind.Success => ("", "#22C55E"),
+            DialogKind.Question => ("", "#6366F1"),
+            _ => ("", "#3B82F6"),
+        };
+        var c = (Color)ColorConverter.ConvertFromString(color);
+        IconGlyph.Text = glyph;
+        IconGlyph.Foreground = new SolidColorBrush(c);
+        IconCircle.Background = new SolidColorBrush(Color.FromArgb(0x26, c.R, c.G, c.B));
+        if (kind == DialogKind.Danger) OkBtn.Style = (Style)FindResource("DangerBtn");
+        MouseLeftButtonDown += (_, e) => { if (e.ButtonState == MouseButtonState.Pressed) DragMove(); };
+    }
+
+    private void Ok_Click(object sender, RoutedEventArgs e) { DialogResult = true; }
+    private void Cancel_Click(object sender, RoutedEventArgs e) { DialogResult = false; }
+
+    public static bool Confirm(Window? owner, string title, string message, string okText = "Continuar", string cancelText = "Cancelar", DialogKind kind = DialogKind.Question)
+        => new Dialog(owner, title, message, kind, okText, cancelText).ShowDialog() == true;
+
+    public static void Info(Window? owner, string title, string message, DialogKind kind = DialogKind.Info)
+        => new Dialog(owner, title, message, kind, "OK", null).ShowDialog();
+}

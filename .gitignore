@@ -1,0 +1,14 @@
+# Build
+bin/
+obj/
+publish/
+dist/
+*.user
+*.suo
+.vs/
+.vscode/
+*.binlog
+TestResults/
+
+# Gerado por tools/build-installer.ps1
+tools/DeepUninstaller.Setup/payload.zip
