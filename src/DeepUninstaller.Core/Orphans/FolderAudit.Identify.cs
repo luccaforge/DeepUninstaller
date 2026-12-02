@@ -194,7 +194,8 @@ public static partial class FolderAudit
         // 4f) Programa já removido e citações em configurações (Claude, MCP, Git…).
         if (cx.Ghost.Match(key, FolderAssoc.Removed, FolderAssoc.Removed) is { } g)
             Offer(g.program, false, Math.Min(g.conf, 85), "Sobra de programa já removido: " + g.reason);
-        if (cx.Cfg.FindMention(key.TrimStart('.')) is { } mn)
+        // Nome genérico (cache, data…) aparece em qualquer arquivo de configuração: citação assim não prova de quem é a pasta.
+        if (!KnownFolders.IsGenericName(compact) && cx.Cfg.FindMention(key.TrimStart('.')) is { } mn)
         {
             var proof = $"O nome “{key}” é citado na configuração {mn.source}";
             var top = cands.Values.Where(c => c.Live).OrderByDescending(c => c.Score).FirstOrDefault();

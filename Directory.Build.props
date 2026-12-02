@@ -1,7 +1,7 @@
 <Project>
   <!-- Configurações comuns a todos os projetos. A versão do programa fica SÓ aqui. -->
   <PropertyGroup>
-    <Version>1.2.0</Version>
+    <Version>1.2.1</Version>
     <Product>DeepUninstaller</Product>
     <Authors>Lucca Dev</Authors>
     <Copyright>© Lucca Dev</Copyright>
