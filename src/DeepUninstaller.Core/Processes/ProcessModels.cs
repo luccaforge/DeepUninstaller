@@ -105,6 +105,13 @@ public sealed class ProcGroup
     public string? StartupEntry;
     public DateTime? Started;
     public bool IsSelf;
+    /// <summary>Componente do Windows que o próprio Windows reabre sozinho (Widgets, Phone Link, Game Bar e os WebView2 deles): fechar não adianta.</summary>
+    public bool SystemManaged;
+    /// <summary>Preenchido só no modo resumido: os programas que foram reunidos nesta linha.</summary>
+    public List<ProcGroup> Members = new();
+    public bool IsMerged => Members.Count > 0;
+    /// <summary>Os grupos "de verdade" (um por programa). Fechar ou bloquear uma linha resumida age em cada um deles.</summary>
+    public IEnumerable<ProcGroup> Leaves => IsMerged ? Members.SelectMany(m => m.Leaves) : new[] { this };
 
     // Começa neutro: Decide() ignora grupos já marcados como Critical/Suspicious, então o padrão do enum (0 = Critical) não pode valer.
     public ProcVerdict Verdict = ProcVerdict.Useful;
@@ -124,6 +131,9 @@ public sealed class ProcGroup
     internal bool HasEvidence;
     /// <summary>Sustenta algo em uso (ou abriu o DeepUninstaller): é "Manter" qualquer que seja a soma dos sinais.</summary>
     internal bool Pinned;
+    internal ProcRole? Role;
+    /// <summary>Componente da Microsoft que roda da pasta do Windows.</summary>
+    internal bool WindowsComponent;
     internal ProcGroup? Parent;
     internal readonly HashSet<ProcGroup> Children = new();
     internal readonly HashSet<ProcGroup> NeededBy = new();

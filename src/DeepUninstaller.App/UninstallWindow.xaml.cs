@@ -349,7 +349,7 @@ public partial class UninstallWindow : Window
 
         var hasUserData = findings.Any(f => f.Category is FindingCategory.Saves or FindingCategory.UserData);
         BackupSavesBox.Visibility = hasUserData ? Visibility.Visible : Visibility.Collapsed;
-        BackupSavesBox.IsChecked = findings.Any(f => f.Category == FindingCategory.Saves);
+        BackupSavesBox.IsChecked = false;   // o backup .zip é opcional: começa desmarcado
         NothingFound.Visibility = findings.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         UpdateSummary();
         ShowStep(StepReview);

@@ -47,6 +47,8 @@ public partial class MainWindow : Window
         OnlineBox.IsChecked = App.Settings.OnlineEnabled;
         _loadingOnlineSwitch = false;
         UpdateOnlineHint();
+        InitUpdateSwitch();
+        ProcSummaryBox.IsChecked = App.Settings.ProcSummaryMode;
         var ver = typeof(MainWindow).Assembly.GetName().Version;
         VersionText.Text = $"v{ver?.ToString(3) ?? "1.0.0"}  •  by Lucca Dev";
         TraceNameBox.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Enter && MonStartBtn.IsEnabled) MonStart_Click(MonStartBtn, new RoutedEventArgs()); };
@@ -63,6 +65,7 @@ public partial class MainWindow : Window
         {
             _watcher.Start();
             AskOnlineConsent();
+            _ = CheckForUpdateAsync();
             await LoadAppsAsync();
             LoadSessions();
             LoadTraces();

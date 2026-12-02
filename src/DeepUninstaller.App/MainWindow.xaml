@@ -101,6 +101,10 @@
                             <TextBlock Text="Consultar a internet" FontWeight="SemiBold"/>
                         </CheckBox>
                         <TextBlock x:Name="OnlineHint" Style="{StaticResource Muted}" FontSize="11.5" Margin="0,6,0,8" TextWrapping="Wrap"/>
+                        <CheckBox x:Name="UpdateBox" Style="{StaticResource Switch}" Checked="Update_Changed" Unchecked="Update_Changed" Margin="0,0,0,8"
+                                  ToolTip="Ao abrir, procura uma versão nova no GitHub e pergunta se você quer atualizar. Nada do seu PC é enviado.">
+                            <TextBlock Text="Avisar de atualizações" FontSize="12.5"/>
+                        </CheckBox>
                         <StackPanel Orientation="Horizontal">
                             <Button Content="Limpar cache" Click="ClearOnline_Click" Padding="10,4" FontSize="11.5" Margin="0,0,6,0" ToolTip="Apaga a lista de saves e os ícones baixados"/>
                             <Button Content="Pastas…" Click="ExtraFolders_Click" Padding="10,4" FontSize="11.5" Margin="0" ToolTip="Pastas extras onde procurar programas soltos. Escolher uma pasta já adicionada remove ela."/>
@@ -928,7 +932,10 @@
                                     <DockPanel>
                                         <CheckBox DockPanel.Dock="Left" IsChecked="{Binding IsChecked, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanClose}" VerticalAlignment="Center" Margin="0,0,12,0"/>
                                         <Border DockPanel.Dock="Left" Width="38" Height="38" CornerRadius="10" Background="{Binding Soft}" Margin="0,0,12,0">
-                                            <TextBlock Text="{Binding Glyph}" Style="{StaticResource Glyph}" Foreground="{Binding Accent}" HorizontalAlignment="Center"/>
+                                            <Grid>
+                                                <TextBlock Text="{Binding Glyph}" Style="{StaticResource Glyph}" Foreground="{Binding Accent}" HorizontalAlignment="Center" Visibility="{Binding ShowGlyph, Converter={StaticResource BoolToVis}}"/>
+                                                <Image Source="{Binding Icon}" Width="24" Height="24" HorizontalAlignment="Center" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality" Visibility="{Binding HasIcon, Converter={StaticResource BoolToVis}}"/>
+                                            </Grid>
                                         </Border>
                                         <StackPanel DockPanel.Dock="Right" Margin="14,0,0,0" MinWidth="86" VerticalAlignment="Center">
                                             <TextBlock Text="{Binding MemoryLabel}" FontWeight="SemiBold" HorizontalAlignment="Right"/>
@@ -962,7 +969,10 @@
                                 <StackPanel Margin="20,18,20,18">
                                     <DockPanel>
                                         <Border DockPanel.Dock="Left" Width="44" Height="44" CornerRadius="12" Background="{Binding Soft}" Margin="0,0,14,0">
-                                            <TextBlock Text="{Binding Glyph}" Style="{StaticResource Glyph}" FontSize="20" Foreground="{Binding Accent}" HorizontalAlignment="Center"/>
+                                            <Grid>
+                                                <TextBlock Text="{Binding Glyph}" Style="{StaticResource Glyph}" FontSize="20" Foreground="{Binding Accent}" HorizontalAlignment="Center" Visibility="{Binding ShowGlyph, Converter={StaticResource BoolToVis}}"/>
+                                                <Image Source="{Binding Icon}" Width="28" Height="28" HorizontalAlignment="Center" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality" Visibility="{Binding HasIcon, Converter={StaticResource BoolToVis}}"/>
+                                            </Grid>
                                         </Border>
                                         <StackPanel VerticalAlignment="Center">
                                             <TextBlock Text="{Binding Name}" FontFamily="{StaticResource Display}" FontSize="18" FontWeight="Bold" TextWrapping="Wrap"/>
@@ -1052,6 +1062,8 @@
                         </Button>
                     </StackPanel>
                     <CheckBox x:Name="ProcAutoBox" Content="Atualizar sozinho" IsChecked="True" Click="ProcAuto_Click" VerticalAlignment="Center" Margin="0,0,18,0"/>
+                    <CheckBox x:Name="ProcSummaryBox" Content="Modo resumido" Click="ProcSummary_Click" VerticalAlignment="Center" Margin="0,0,18,0"
+                              ToolTip="Reúne numa linha só os processos que pertencem ao mesmo programa ou função do Windows (ex.: um programa e os ajudantes dele, os serviços do Windows). Só junta os que têm o mesmo veredito."/>
                     <CheckBox x:Name="ProcChildrenBox" Content="Fechar também o que ele abriu" IsChecked="True" VerticalAlignment="Center" Margin="0,0,18,0"
                               ToolTip="Fecha os programas que o selecionado abriu, exceto o que você está usando agora e o que é essencial."/>
                     <TextBlock x:Name="ProcStatus" Style="{StaticResource Muted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>

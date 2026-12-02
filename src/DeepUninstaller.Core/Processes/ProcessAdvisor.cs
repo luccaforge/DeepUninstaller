@@ -25,6 +25,22 @@ public static class ProcessAdvisor
         "rpceptmapper", "wudfpf",
     };
 
+    /// <summary>
+    /// Componentes do Windows que o próprio Windows reabre sozinho em instantes (painel de Widgets, Vínculo com o celular, Game Bar).
+    /// Encerrar não libera RAM por mais que alguns segundos, então nunca são sugeridos como desperdício.
+    /// </summary>
+    private static readonly HashSet<string> SelfRestoringWindowsApps = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "widgets", "widgetservice", "widgetboard", "webexperiencehost", "phoneexperiencehost", "yourphone",
+        "gamebar", "gamebarftserver", "gamebarpresencewriter", "xboxpcappft",
+    };
+
+    /// <summary>Apps do Windows cujo WebView2 (motor web) o Windows também reabre sozinho.</summary>
+    private static readonly HashSet<string> WindowsWebViewHosts = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "searchhost", "searchapp", "startmenuexperiencehost", "shellexperiencehost", "textinputhost",
+    };
+
     private static readonly Regex UpdaterName = new(@"(updater|\bupdate\b|crash(handler|report|pad)|errorreport|telemetry)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private static readonly Regex WebViewHost = new(@"--webview-exe-name=([^\s""]+)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
@@ -215,6 +231,9 @@ public static class ProcessAdvisor
         bool ms = g.Company?.Contains("Microsoft", StringComparison.OrdinalIgnoreCase) == true;
         foreach (var svc in g.Services) svc.IsMicrosoft = ms && inWin;
 
+        g.Role = kb?.Role;
+        g.WindowsComponent = ms && inWin;
+
         if (g.IsSelf) { Add("É o próprio DeepUninstaller.", -100); g.Verdict = ProcVerdict.Critical; return; }
 
         // Núcleo do Windows: bloqueado. Mesmo nome vindo de fora da pasta do sistema: suspeito.
@@ -239,6 +258,13 @@ public static class ProcessAdvisor
                 g.Verdict = ProcVerdict.Critical;
                 return;
             }
+        }
+
+        // O Windows reabre sozinho: fechar não devolve RAM (volta em segundos), então nunca vira "desperdício".
+        if (ms && IsSelfRestoring(g, n))
+        {
+            g.SystemManaged = true;
+            Add("É do próprio Windows, que o reabre sozinho em instantes: encerrar não adianta, a RAM volta a ser usada logo.", -25);
         }
 
         if (openedSelf) g.Pinned = true;
@@ -311,13 +337,26 @@ public static class ProcessAdvisor
             Add("Não reconheço este programa e nada prova que seja dispensável. Confira o caminho antes de fechar.", 0);
     }
 
+    private static bool IsSelfRestoring(ProcGroup g, string n)
+    {
+        if (SelfRestoringWindowsApps.Contains(n)) return true;
+        if (n != "msedgewebview2") return false;
+        foreach (var p in g.Procs)
+            if (p.CommandLine != null && WebViewHost.Match(p.CommandLine) is { Success: true } m)
+            {
+                var host = Norm(m.Groups[1].Value);
+                return SelfRestoringWindowsApps.Contains(host) || WindowsWebViewHosts.Contains(host);
+            }
+        return false;
+    }
+
     private static void Decide(ProcGroup g)
     {
         if (g.Verdict is ProcVerdict.Critical or ProcVerdict.Suspicious) return;
         int sum = g.Signals.Sum(x => x.Weight);
         g.Score = sum;
         g.Verdict = g.Pinned || sum <= -30 ? ProcVerdict.Keep
-                  : sum < 15 || !g.HasEvidence ? ProcVerdict.Useful
+                  : g.SystemManaged || sum < 15 || !g.HasEvidence ? ProcVerdict.Useful
                   : g.Memory >= ReclaimMin ? ProcVerdict.Reclaim
                   : ProcVerdict.Optional;
     }
@@ -370,6 +409,7 @@ public static class ProcessAdvisor
             if (g.Services.Any(x => x.StartMode == "Auto")) c.Add("O serviço é parado e volta a rodar na próxima vez que o Windows iniciar.");
             else if (g.Services.Count > 0) c.Add("O serviço é parado; o Windows o abre de novo quando algum programa precisar dele.");
             if (g.StartupEntry != null) c.Add("Volta no próximo login.");
+            if (g.SystemManaged) c.Add("O Windows o reabre sozinho em instantes.");
             if (c.Count == 0) c.Add("Nenhum efeito visível esperado.");
         }
         g.Consequence = string.Join(" ", c);

@@ -22,7 +22,7 @@ public partial class MainWindow
     /// <summary>Planeja, confirma uma vez só, aplica e encerra. Serve para um programa ou para todos os marcados.</summary>
     private async Task BlockGroupsAsync(List<ProcGroup> groups)
     {
-        groups = groups.Where(g => g.CanClose).ToList();
+        groups = groups.Where(g => g.CanClose).SelectMany(g => g.Leaves).Where(g => g.CanClose).Distinct().ToList();
         if (_blockBusy || _procClosing || groups.Count == 0) return;
         _blockBusy = true;
         UpdateProcSelection();

@@ -67,13 +67,15 @@ public partial class MainWindow
     {
         if (_procBusy) return;
         _procBusy = true;
+        bool summary = App.Settings.ProcSummaryMode;
         if (!_procLoadedOnce) ProcBusy.Visibility = Visibility.Visible;
         try
         {
             var (snap, groups) = await Task.Run(() =>
             {
                 var s = _procCollector.Collect();
-                return (s, ProcessAdvisor.Analyze(s, Environment.ProcessId));
+                var all = ProcessAdvisor.Analyze(s, Environment.ProcessId);
+                return (s, summary ? ProcessSummarizer.Summarize(all) : all);
             });
             ApplyProcs(snap, groups);
             _procLoadedOnce = true;
@@ -248,6 +250,14 @@ public partial class MainWindow
 
     private void ProcAuto_Click(object sender, RoutedEventArgs e) => UpdateProcTimer();
 
+    private void ProcSummary_Click(object sender, RoutedEventArgs e)
+    {
+        App.Settings.ProcSummaryMode = ProcSummaryBox.IsChecked == true;
+        App.Settings.Save();
+        foreach (var r in _procRows) r.IsChecked = false;   // as linhas mudam de forma: as marcações antigas não valem mais
+        _ = RefreshProcsAsync();
+    }
+
     private void ProcOpenFolder_Click(object sender, RoutedEventArgs e)
     {
         if (ProcList.SelectedItem is ProcRow { HasPath: true } r)
@@ -270,7 +280,7 @@ public partial class MainWindow
     /// <param name="confirm">false quando quem chamou já pediu confirmação (ex.: "Bloquear e encerrar").</param>
     private async Task<CloseResult?> CloseProcsAsync(List<ProcGroup> targets, bool confirm = true)
     {
-        targets = targets.Where(g => g.CanClose).ToList();
+        targets = targets.Where(g => g.CanClose).SelectMany(g => g.Leaves).Where(g => g.CanClose).Distinct().ToList();   // linha resumida = cada programa dela
         if (_procClosing || targets.Count == 0) return null;
 
         // Uma única confirmação, e só quando existe risco real de perder trabalho.

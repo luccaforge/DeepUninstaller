@@ -181,6 +181,10 @@ public sealed class AppSettings
     public bool OnlineConsentShown { get; set; }
     /// <summary>Detecta instaladores abrindo e registra o que eles criam, sem o usuário fazer nada.</summary>
     public bool AutoMonitor { get; set; } = true;
+    /// <summary>"Não mostrar novamente" do aviso de atualização: quando ligado, o programa não procura nem avisa de versões novas.</summary>
+    public bool UpdatePromptDisabled { get; set; }
+    /// <summary>Aba Processos: reúne linhas relacionadas (programa + ajudantes, serviços do Windows...) numa só.</summary>
+    public bool ProcSummaryMode { get; set; }
     /// <summary>Pastas extras onde procurar programas soltos.</summary>
     public List<string> ExtraFolders { get; set; } = new();
 

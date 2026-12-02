@@ -40,6 +40,18 @@ public partial class Dialog : Window
     public static bool Confirm(Window? owner, string title, string message, string okText = "Continuar", string cancelText = "Cancelar", DialogKind kind = DialogKind.Question)
         => new Dialog(owner, title, message, kind, okText, cancelText).ShowDialog() == true;
 
+    /// <summary>Confirmação com uma caixinha extra (ex.: "Não mostrar novamente"). <paramref name="optionChecked"/> vale qualquer que seja o botão escolhido.</summary>
+    public static bool ConfirmWithOption(Window? owner, string title, string message, string optionText, out bool optionChecked,
+        string okText = "Continuar", string cancelText = "Cancelar", DialogKind kind = DialogKind.Question)
+    {
+        var d = new Dialog(owner, title, message, kind, okText, cancelText);
+        d.OptionBox.Content = optionText;
+        d.OptionBox.Visibility = Visibility.Visible;
+        var ok = d.ShowDialog() == true;
+        optionChecked = d.OptionBox.IsChecked == true;
+        return ok;
+    }
+
     public static void Info(Window? owner, string title, string message, DialogKind kind = DialogKind.Info)
         => new Dialog(owner, title, message, kind, "OK", null).ShowDialog();
 }

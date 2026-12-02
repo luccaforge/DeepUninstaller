@@ -29,12 +29,33 @@ public partial class ProcRow : ObservableObject
     [ObservableProperty] private bool isChecked;
     partial void OnIsCheckedChanged(bool value) => Changed?.Invoke();
 
-    public ProcRow(ProcGroup g) { G = g; Build(); }
+    /// <summary>Ícone do programa (do arquivo .exe). Sem ele, a lista mostra o símbolo do veredito.</summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasIcon), nameof(ShowGlyph))] private ImageSource? icon;
+    public bool HasIcon => Icon != null;
+    public bool ShowGlyph => Icon == null;
+    private string? _iconPath;
+
+    public ProcRow(ProcGroup g) { G = g; Build(); LoadIcon(); }
+
+    private void LoadIcon()
+    {
+        var path = G.ExePath;
+        if (string.Equals(path, _iconPath, StringComparison.OrdinalIgnoreCase)) return;
+        _iconPath = path;
+        Icon = null;
+        if (path == null) return;
+        _ = Task.Run(() => ProcIcons.Load(path)).ContinueWith(t =>
+        {
+            if (t.IsCompletedSuccessfully && t.Result is { } img)
+                System.Windows.Application.Current?.Dispatcher.BeginInvoke(() => { if (_iconPath == path) Icon = img; });
+        });
+    }
 
     public void Update(ProcGroup g)
     {
         G = g;
         Build();
+        LoadIcon();
         if (!g.CanClose && IsChecked) IsChecked = false;   // ficou essencial depois de marcado: desmarca
         OnPropertyChanged(string.Empty);
     }
@@ -46,7 +67,7 @@ public partial class ProcRow : ObservableObject
     public double Cpu => G.Cpu;
     public string MemoryLabel => Format.Bytes(G.Memory);
     public string CpuLabel => G.Cpu >= 0.1 ? $"{G.Cpu:0.#}% CPU" : "0% CPU";
-    public string CountLabel => G.Count > 1 ? $"{G.Count} processos" : "1 processo";
+    public string CountLabel => G.IsMerged ? $"{G.Members.Count} programas, {G.Count} processos" : G.Count > 1 ? $"{G.Count} processos" : "1 processo";
     public string VerdictLabel => G.VerdictLabel;
     public string VerdictHint => G.VerdictHint;
     public string Reason => G.Reason;
