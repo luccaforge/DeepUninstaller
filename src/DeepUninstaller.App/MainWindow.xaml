@@ -1065,13 +1065,13 @@
                             <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE7E8;" Style="{StaticResource Glyph}" Foreground="White" Margin="0,0,8,0"/><TextBlock Text="Encerrar marcados"/></StackPanel>
                         </Button>
                     </StackPanel>
-                    <WrapPanel Grid.Column="0" VerticalAlignment="Center">
-                    <CheckBox x:Name="ProcAutoBox" Content="Atualizar sozinho" IsChecked="True" Click="ProcAuto_Click" VerticalAlignment="Center" Margin="0,0,18,0"/>
-                    <CheckBox x:Name="ProcSummaryBox" Content="Modo resumido" Click="ProcSummary_Click" VerticalAlignment="Center" Margin="0,0,18,0"
+                    <WrapPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,-4,0,-4">
+                    <CheckBox x:Name="ProcAutoBox" Content="Atualizar sozinho" IsChecked="True" Click="ProcAuto_Click" VerticalAlignment="Center" Margin="0,4,22,4"/>
+                    <CheckBox x:Name="ProcSummaryBox" Content="Modo resumido" Click="ProcSummary_Click" VerticalAlignment="Center" Margin="0,4,22,4"
                               ToolTip="Reúne numa linha só os processos que pertencem ao mesmo programa ou função do Windows (ex.: um programa e os ajudantes dele, os serviços do Windows). Só junta os que têm o mesmo veredito."/>
-                    <CheckBox x:Name="ProcChildrenBox" Content="Fechar também o que ele abriu" IsChecked="True" VerticalAlignment="Center" Margin="0,0,18,0"
+                    <CheckBox x:Name="ProcChildrenBox" Content="Fechar também o que ele abriu" IsChecked="True" VerticalAlignment="Center" Margin="0,4,22,4"
                               ToolTip="Fecha os programas que o selecionado abriu, exceto o que você está usando agora e o que é essencial."/>
-                    <TextBlock x:Name="ProcStatus" Style="{StaticResource Muted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="460"/>
+                    <TextBlock x:Name="ProcStatus" Style="{StaticResource Muted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="460" Margin="0,4,0,4"/>
                     </WrapPanel>
                 </Grid>
             </Grid>
