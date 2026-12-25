@@ -187,7 +187,7 @@
                             <Button Style="{StaticResource IconBtn}" Content="&#xE711;" HorizontalAlignment="Right" Margin="0,0,6,0" Click="SearchClear_Click" ToolTip="{c:T 'Limpar busca'}"
                                     Visibility="{Binding Text, ElementName=SearchBox, Converter={StaticResource NonEmptyToVis}}"/>
                             <TextBlock Text="&#xE721;" Style="{StaticResource Glyph}" Foreground="{StaticResource Faint}" Margin="13,0,0,0" HorizontalAlignment="Left" IsHitTestVisible="False"/>
-                            <TextBlock Text="{c:T 'Buscar por nome ou fabricante…'}" IsHitTestVisible="False" Margin="37,0,0,0" VerticalAlignment="Center" Foreground="{StaticResource Faint}">
+                            <TextBlock Text="{c:T 'Buscar por nome ou fabricante…'}" IsHitTestVisible="False" Margin="39,0,0,0" VerticalAlignment="Center" Foreground="{StaticResource Faint}">
                                 <TextBlock.Style>
                                     <Style TargetType="TextBlock">
                                         <Setter Property="Visibility" Value="Collapsed"/>
@@ -1077,7 +1077,7 @@
                     <Grid Width="220" Margin="0,0,14,8" VerticalAlignment="Center">
                         <TextBox x:Name="ProcSearch" AutomationProperties.Name="{c:T 'Buscar processo'}" TextChanged="ProcFilter_Changed" Padding="34,7,10,7"/>
                         <TextBlock Text="&#xE721;" Style="{StaticResource Glyph}" Foreground="{StaticResource Faint}" Margin="12,0,0,0" HorizontalAlignment="Left" IsHitTestVisible="False"/>
-                        <TextBlock Text="{c:T 'Buscar processo…'}" IsHitTestVisible="False" Margin="35,0,0,0" VerticalAlignment="Center" Foreground="{StaticResource Faint}">
+                        <TextBlock Text="{c:T 'Buscar processo…'}" IsHitTestVisible="False" Margin="37,0,0,0" VerticalAlignment="Center" Foreground="{StaticResource Faint}">
                             <TextBlock.Style>
                                 <Style TargetType="TextBlock">
                                     <Setter Property="Visibility" Value="Collapsed"/>
