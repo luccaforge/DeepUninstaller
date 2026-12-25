@@ -6,7 +6,7 @@
 
   <ItemGroup>
     <PackageReference Include="System.ServiceProcess.ServiceController" Version="10.0.0" />
-    <PackageReference Include="YamlDotNet" Version="16.3.0" />
+    <PackageReference Include="YamlDotNet" Version="18.1.2" />
     <PackageReference Include="System.Management" Version="10.0.0" />
   </ItemGroup>
 
@@ -14,4 +14,7 @@
     <InternalsVisibleTo Include="DeepUninstaller.Core.Tests" />
   </ItemGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="Lang\en.json" LogicalName="en.json" />
+  </ItemGroup>
 </Project>

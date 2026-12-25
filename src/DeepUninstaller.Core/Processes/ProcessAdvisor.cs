@@ -108,7 +108,7 @@ public static class ProcessAdvisor
                 if (g.Verdict is ProcVerdict.Critical or ProcVerdict.Suspicious || propagated.Contains(g)) continue;
                 var users = g.Children.Concat(g.NeededBy).Where(x => x.Verdict == ProcVerdict.Keep && !x.IsSelf).Distinct().ToList();
                 if (users.Count == 0) continue;
-                g.Signals.Add(new ProcSignal($"Sustenta o que você está usando: {Names(users, 3)}", -30));
+                g.Signals.Add(new ProcSignal(L.F($"Sustenta o que você está usando: {Names(users, 3)}"), -30));
                 propagated.Add(g);
                 g.Pinned = true;
                 Decide(g);
@@ -175,12 +175,12 @@ public static class ProcessAdvisor
         if (n == "svchost")
         {
             var names = g.Services.Select(s => s.DisplayName).Where(s => s.Length > 0).Distinct().ToList();
-            return names.Count switch { 0 => "Hospedeiro de serviços do Windows", 1 => "Serviço: " + names[0], _ => $"Serviços: {names[0]} (+{names.Count - 1})" };
+            return names.Count switch { 0 => L.T("Hospedeiro de serviços do Windows"), 1 => L.T("Serviço: ") + names[0], _ => L.F($"Serviços: {names[0]} (+{names.Count - 1})") };
         }
         if (n == "msedgewebview2")
         {
             var host = g.Procs.Select(p => p.CommandLine).Where(c => c != null).Select(c => WebViewHost.Match(c!)).FirstOrDefault(m => m.Success);
-            if (host != null) return "WebView2 de " + Strip(host.Groups[1].Value);
+            if (host != null) return L.T("WebView2 de ") + Strip(host.Groups[1].Value);
         }
         if (fromScript && kb != null) return kb.Friendly;
         if (Interpreters.Contains(n))
@@ -210,11 +210,11 @@ public static class ProcessAdvisor
         var cmd = g.Procs[0].CommandLine;
         if (cmd == null) return null;
         if (cmd.Contains("VBCSCompiler", StringComparison.OrdinalIgnoreCase))
-            return new KnownProc("Servidor de compilação do .NET (Roslyn)", ProcRole.Dev, 30,
-                "Mantém o compilador C# na RAM para builds mais rápidos. Fecha sozinho quando fica ocioso.", "O próximo build leva alguns segundos a mais para reabrir o servidor.");
+            return new KnownProc(L.T("Servidor de compilação do .NET (Roslyn)"), ProcRole.Dev, 30,
+                L.T("Mantém o compilador C# na RAM para builds mais rápidos. Fecha sozinho quando fica ocioso."), L.T("O próximo build leva alguns segundos a mais para reabrir o servidor."));
         if (cmd.Contains("MSBuild", StringComparison.OrdinalIgnoreCase) && (cmd.Contains("nodeReuse", StringComparison.OrdinalIgnoreCase) || cmd.Contains("nodemode", StringComparison.OrdinalIgnoreCase)))
-            return new KnownProc("Nó do MSBuild", ProcRole.Dev, 30,
-                "Processo de build deixado vivo para acelerar o próximo build.", "O próximo build reabre o nó.");
+            return new KnownProc(L.T("Nó do MSBuild"), ProcRole.Dev, 30,
+                L.T("Processo de build deixado vivo para acelerar o próximo build."), L.T("O próximo build reabre o nó."));
         return null;
     }
 
@@ -234,27 +234,27 @@ public static class ProcessAdvisor
         g.Role = kb?.Role;
         g.WindowsComponent = ms && inWin;
 
-        if (g.IsSelf) { Add("É o próprio DeepUninstaller.", -100); g.Verdict = ProcVerdict.Critical; return; }
+        if (g.IsSelf) { Add(L.T("É o próprio DeepUninstaller."), -100); g.Verdict = ProcVerdict.Critical; return; }
 
         // Núcleo do Windows: bloqueado. Mesmo nome vindo de fora da pasta do sistema: suspeito.
         if (kb?.Role == ProcRole.Core || n == "svchost")
         {
             if (!inWin && g.ExePath != null)
             {
-                Add($"Usa o nome '{g.ExeName}', que é de um processo do Windows, mas roda de '{g.ExePath}', fora da pasta do sistema. Pode ser um programa se passando por ele.", -100);
+                Add(L.F($"Usa o nome '{g.ExeName}', que é de um processo do Windows, mas roda de '{g.ExePath}', fora da pasta do sistema. Pode ser um programa se passando por ele."), -100);
                 g.Verdict = ProcVerdict.Suspicious;
                 return;
             }
             var crit = g.Services.FirstOrDefault(x => CriticalServices.Contains(x.Name));
             if (kb?.Role == ProcRole.Core)
             {
-                Add($"{kb.What} Bloqueado: o Windows depende dele.", -100);
+                Add(L.F($"{kb.What} Bloqueado: o Windows depende dele."), -100);
                 g.Verdict = ProcVerdict.Critical;
                 return;
             }
             if (crit != null)
             {
-                Add($"Hospeda o serviço essencial '{crit.DisplayName}'. Encerrar derruba o Windows ou a sua sessão.", -100);
+                Add(L.F($"Hospeda o serviço essencial '{crit.DisplayName}'. Encerrar derruba o Windows ou a sua sessão."), -100);
                 g.Verdict = ProcVerdict.Critical;
                 return;
             }
@@ -264,21 +264,21 @@ public static class ProcessAdvisor
         if (ms && IsSelfRestoring(g, n))
         {
             g.SystemManaged = true;
-            Add("É do próprio Windows, que o reabre sozinho em instantes: encerrar não adianta, a RAM volta a ser usada logo.", -25);
+            Add(L.T("É do próprio Windows, que o reabre sozinho em instantes: encerrar não adianta, a RAM volta a ser usada logo."), -25);
         }
 
         if (openedSelf) g.Pinned = true;
-        if (openedSelf) Add("Foi ele quem abriu o DeepUninstaller (direta ou indiretamente). Fechar derrubaria este programa.", -60);
+        if (openedSelf) Add(L.T("Foi ele quem abriu o DeepUninstaller (direta ou indiretamente). Fechar derrubaria este programa."), -60);
 
         // Janela: o sinal mais forte de que você está usando
-        if (g.IsForeground) Add("É a janela que você está usando agora.", -80);
-        else if (g.HasWindow && !g.IsMinimized) Add($"Tem janela aberta: '{Trunc(g.WindowTitle)}'.", -40);
-        else if (g.HasWindow) Add($"Está minimizado ('{Trunc(g.WindowTitle)}'). Se você não está usando, dá para fechar.", -10);
+        if (g.IsForeground) Add(L.T("É a janela que você está usando agora."), -80);
+        else if (g.HasWindow && !g.IsMinimized) Add(L.F($"Tem janela aberta: '{Trunc(g.WindowTitle)}'."), -40);
+        else if (g.HasWindow) Add(L.F($"Está minimizado ('{Trunc(g.WindowTitle)}'). Se você não está usando, dá para fechar."), -10);
 
         // CPU
-        if (g.Cpu >= 15) Add($"Está trabalhando agora ({g.Cpu:0}% da CPU).", -35);
-        else if (g.Cpu >= 3) Add($"Usando CPU no momento ({g.Cpu:0.#}%).", -15);
-        else if (!g.HasWindow && g.Cpu < 0.5) Add("Parado: praticamente 0% de CPU.", 10);
+        if (g.Cpu >= 15) Add(L.F($"Está trabalhando agora ({g.Cpu:0}% da CPU)."), -35);
+        else if (g.Cpu >= 3) Add(L.F($"Usando CPU no momento ({g.Cpu:0.#}%)."), -15);
+        else if (!g.HasWindow && g.Cpu < 0.5) Add(L.T("Parado: praticamente 0% de CPU."), 10);
 
         // Conhecimento prévio
         if (kb != null)
@@ -289,7 +289,7 @@ public static class ProcessAdvisor
         }
         else if (UpdaterName.IsMatch(Strip(g.ExeName)))
         {
-            Add("O nome indica atualizador, telemetria ou relatório de erros: costuma ser dispensável.", 45);
+            Add(L.T("O nome indica atualizador, telemetria ou relatório de erros: costuma ser dispensável."), 45);
             g.HasEvidence = true;
         }
 
@@ -300,14 +300,14 @@ public static class ProcessAdvisor
             string names = Names(g.Services.Select(x => x.DisplayName).ToList(), 2);
             if (ms && inWin)
             {
-                if (g.Services.Any(x => x.StartMode == "Auto")) Add($"Serviço do Windows em início automático: {names}.", -20);
-                else Add($"Serviço do Windows sob demanda: {names}.", -5);
+                if (g.Services.Any(x => x.StartMode == "Auto")) Add(L.F($"Serviço do Windows em início automático: {names}."), -20);
+                else Add(L.F($"Serviço do Windows sob demanda: {names}."), -5);
             }
             else if (g.Services.Count > 0)
             {
                 // Não é evidência de que seja dispensável: pode ser antivírus, VPN, driver... que eu não conheço.
-                if (first.StartMode == "Auto") Add($"Serviço de terceiros ligado desde a inicialização: {names}. Só pelo nome não dá para saber o que faz.", 5);
-                else Add($"Serviço de terceiros sob demanda: {names}.", 10);
+                if (first.StartMode == "Auto") Add(L.F($"Serviço de terceiros ligado desde a inicialização: {names}. Só pelo nome não dá para saber o que faz."), 5);
+                else Add(L.F($"Serviço de terceiros sob demanda: {names}."), 10);
             }
         }
 
@@ -315,26 +315,26 @@ public static class ProcessAdvisor
         bool thirdPartyNoWindow = !g.HasWindow && g.Services.Count == 0 && !(ms && inWin);
         if (g.StartupEntry != null && thirdPartyNoWindow)
         {
-            Add($"Inicia sozinho com o Windows e fica escondido ({g.StartupEntry}).", 15);
+            Add(L.F($"Inicia sozinho com o Windows e fica escondido ({g.StartupEntry})."), 15);
             g.HasEvidence = true;
         }
         if (thirdPartyNoWindow && kb == null && g.Memory >= 80L * 1024 * 1024)
-            Add($"Sem janela e ocupando {Format.Bytes(g.Memory)} em segundo plano.", 5);
-        if (!g.HasWindow && g.Memory >= 500L * 1024 * 1024) Add($"Pesado: {Format.Bytes(g.Memory)} de RAM sem nenhuma janela aberta.", 10);
+            Add(L.F($"Sem janela e ocupando {Format.Bytes(g.Memory)} em segundo plano."), 5);
+        if (!g.HasWindow && g.Memory >= 500L * 1024 * 1024) Add(L.F($"Pesado: {Format.Bytes(g.Memory)} de RAM sem nenhuma janela aberta."), 10);
 
         // Quase nunca trabalhou desde que abriu
         var age = g.Started == null ? TimeSpan.Zero : DateTime.Now - g.Started.Value;
         double cpuSeconds = g.Procs.Sum(p => p.CpuSeconds);
         if (!g.HasWindow && age > TimeSpan.FromMinutes(30) && cpuSeconds < 3 && g.Services.Count == 0 && !(ms && inWin))
-            Add($"Rodando há {Ago(age)} e usou só {cpuSeconds:0.#} s de CPU nesse tempo.", 10);
+            Add(L.F($"Rodando há {Ago(age)} e usou só {cpuSeconds:0.#} s de CPU nesse tempo."), 10);
 
         // Componente da Microsoft dentro do Windows, sem outra pista
-        if (kb == null && ms && inWin && g.Services.Count == 0) Add("Componente do Windows.", -15);
-        else if (kb == null && g.ExePath == null) Add("O Windows não revela de onde esse processo vem (processo protegido).", -20);
+        if (kb == null && ms && inWin && g.Services.Count == 0) Add(L.T("Componente do Windows."), -15);
+        else if (kb == null && g.ExePath == null) Add(L.T("O Windows não revela de onde esse processo vem (processo protegido)."), -20);
 
         // Sem evidência concreta, "parado e ocupando RAM" não basta: pode ser um servidor de desenvolvimento, VPN, banco de dados...
         if (!g.HasEvidence && s.Sum(x => x.Weight) >= 15)
-            Add("Não reconheço este programa e nada prova que seja dispensável. Confira o caminho antes de fechar.", 0);
+            Add(L.T("Não reconheço este programa e nada prova que seja dispensável. Confira o caminho antes de fechar."), 0);
     }
 
     private static bool IsSelfRestoring(ProcGroup g, string n)
@@ -367,50 +367,50 @@ public static class ProcessAdvisor
     {
         var n = Norm(g.ExeName);
         g.Category = kb != null ? KnownProcesses.RoleLabel(kb.Role)
-                   : g.Services.Count > 0 ? "Serviço"
-                   : g.Company?.Contains("Microsoft", StringComparison.OrdinalIgnoreCase) == true ? "Componente da Microsoft"
-                   : g.ExePath == null ? "Processo protegido" : "Programa";
+                   : g.Services.Count > 0 ? L.T("Serviço")
+                   : g.Company?.Contains("Microsoft", StringComparison.OrdinalIgnoreCase) == true ? L.T("Componente da Microsoft")
+                   : g.ExePath == null ? L.T("Processo protegido") : L.T("Programa");
 
         g.WhatItIs = kb?.What
-            ?? (n == "svchost" ? "Executa serviços do Windows." : null)
+            ?? (n == "svchost" ? L.T("Executa serviços do Windows.") : null)
             ?? (!string.IsNullOrWhiteSpace(g.Description) ? g.Description + (g.Company != null ? $" — {g.Company}" : "") : null)
-            ?? (g.Company != null ? $"Programa de {g.Company}." : "Sem descrição no arquivo do programa.");
+            ?? (g.Company != null ? L.F($"Programa de {g.Company}.") : L.T("Sem descrição no arquivo do programa."));
 
         // Por que está aqui
         var why = g.WhyHere;
         foreach (var svc in g.Services.Take(3))
-            why.Add($"Hospeda o serviço '{svc.DisplayName}' ({svc.Name}), início {svc.StartModeLabel}.");
-        if (g.Services.Count > 3) why.Add($"…e mais {g.Services.Count - 3} serviço(s).");
-        if (g.Parent != null) why.Add($"Foi aberto por {g.Parent.Name}.");
-        else if (g.Services.Count == 0 && g.Procs.Any(p => p.ParentPid > 4 && !g.Procs.Any(q => q.Pid == p.ParentPid))) why.Add("Quem o abriu já foi encerrado; ele continuou rodando sozinho.");
-        if (g.StartupEntry != null) why.Add($"Inicia sozinho com o Windows ({g.StartupEntry}).");
-        if (g.HasWindow) why.Add($"Você tem uma janela dele aberta: '{Trunc(g.WindowTitle)}'.");
-        else if (g.Services.Count == 0) why.Add("Roda escondido, sem nenhuma janela.");
-        if (g.Started != null) why.Add($"Rodando há {Ago(DateTime.Now - g.Started.Value)}.");
-        if (g.Count > 1) why.Add($"{g.Count} processos (abas, extensões, ajudantes) formam esse programa.");
+            why.Add(L.F($"Hospeda o serviço '{svc.DisplayName}' ({svc.Name}), início {svc.StartModeLabel}."));
+        if (g.Services.Count > 3) why.Add(L.F($"…e mais {g.Services.Count - 3} serviço(s)."));
+        if (g.Parent != null) why.Add(L.F($"Foi aberto por {g.Parent.Name}."));
+        else if (g.Services.Count == 0 && g.Procs.Any(p => p.ParentPid > 4 && !g.Procs.Any(q => q.Pid == p.ParentPid))) why.Add(L.T("Quem o abriu já foi encerrado; ele continuou rodando sozinho."));
+        if (g.StartupEntry != null) why.Add(L.F($"Inicia sozinho com o Windows ({g.StartupEntry})."));
+        if (g.HasWindow) why.Add(L.F($"Você tem uma janela dele aberta: '{Trunc(g.WindowTitle)}'."));
+        else if (g.Services.Count == 0) why.Add(L.T("Roda escondido, sem nenhuma janela."));
+        if (g.Started != null) why.Add(L.F($"Rodando há {Ago(DateTime.Now - g.Started.Value)}."));
+        if (g.Count > 1) why.Add(L.F($"{g.Count} processos (abas, extensões, ajudantes) formam esse programa."));
 
         // Dependências
-        if (g.Children.Count > 0) g.Dependents.Add("Abriu: " + Names(g.Children.ToList(), 4));
-        if (g.NeededBy.Count > 0) g.Dependents.Add("Serviços que dependem dele: " + Names(g.NeededBy.ToList(), 4));
-        if (g.Needs.Count > 0) g.DependsOn.Add("Depende de: " + Names(g.Needs.ToList(), 4));
-        if (g.Parent != null) g.DependsOn.Add("Aberto por: " + g.Parent.Name);
+        if (g.Children.Count > 0) g.Dependents.Add(L.T("Abriu: ") + Names(g.Children.ToList(), 4));
+        if (g.NeededBy.Count > 0) g.Dependents.Add(L.T("Serviços que dependem dele: ") + Names(g.NeededBy.ToList(), 4));
+        if (g.Needs.Count > 0) g.DependsOn.Add(L.T("Depende de: ") + Names(g.Needs.ToList(), 4));
+        if (g.Parent != null) g.DependsOn.Add(L.T("Aberto por: ") + g.Parent.Name);
 
         // Se encerrar
         var c = new List<string>();
-        if (g.Verdict == ProcVerdict.Critical) c.Add("Bloqueado: encerrar derruba o Windows ou a sua sessão.");
+        if (g.Verdict == ProcVerdict.Critical) c.Add(L.T("Bloqueado: encerrar derruba o Windows ou a sua sessão."));
         else
         {
             if (kb?.Consequence != null) c.Add(kb.Consequence);
-            if (g.HasWindow) c.Add($"A janela '{Trunc(g.WindowTitle)}' fecha; o que não foi salvo nela se perde.");
-            if (g.Children.Count > 0) c.Add($"O que ele abriu pode fechar ou travar: {Names(g.Children.ToList(), 3)}.");
-            if (g.NeededBy.Count > 0) c.Add($"Param junto: {Names(g.NeededBy.ToList(), 3)}.");
+            if (g.HasWindow) c.Add(L.F($"A janela '{Trunc(g.WindowTitle)}' fecha; o que não foi salvo nela se perde."));
+            if (g.Children.Count > 0) c.Add(L.F($"O que ele abriu pode fechar ou travar: {Names(g.Children.ToList(), 3)}."));
+            if (g.NeededBy.Count > 0) c.Add(L.F($"Param junto: {Names(g.NeededBy.ToList(), 3)}."));
             // Parado pelo Gerenciador de Serviços, o serviço NÃO reinicia na hora (a recuperação só age quando ele trava);
             // o de início automático volta na próxima inicialização do Windows.
-            if (g.Services.Any(x => x.StartMode == "Auto")) c.Add("O serviço é parado e volta a rodar na próxima vez que o Windows iniciar.");
-            else if (g.Services.Count > 0) c.Add("O serviço é parado; o Windows o abre de novo quando algum programa precisar dele.");
-            if (g.StartupEntry != null) c.Add("Volta no próximo login.");
-            if (g.SystemManaged) c.Add("O Windows o reabre sozinho em instantes.");
-            if (c.Count == 0) c.Add("Nenhum efeito visível esperado.");
+            if (g.Services.Any(x => x.StartMode == "Auto")) c.Add(L.T("O serviço é parado e volta a rodar na próxima vez que o Windows iniciar."));
+            else if (g.Services.Count > 0) c.Add(L.T("O serviço é parado; o Windows o abre de novo quando algum programa precisar dele."));
+            if (g.StartupEntry != null) c.Add(L.T("Volta no próximo login."));
+            if (g.SystemManaged) c.Add(L.T("O Windows o reabre sozinho em instantes."));
+            if (c.Count == 0) c.Add(L.T("Nenhum efeito visível esperado."));
         }
         g.Consequence = string.Join(" ", c);
     }
@@ -419,16 +419,16 @@ public static class ProcessAdvisor
 
     private static string Norm(string exe) => (exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? exe[..^4] : exe).ToLowerInvariant();
     private static string Strip(string exe) => exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? exe[..^4] : exe;
-    private static string Trunc(string? s) => string.IsNullOrEmpty(s) ? "sem título" : s.Length > 60 ? s[..57] + "…" : s;
+    private static string Trunc(string? s) => string.IsNullOrEmpty(s) ? L.T("sem título") : s.Length > 60 ? s[..57] + "…" : s;
 
     private static string Names(IReadOnlyList<ProcGroup> list, int max) => Names(list.Select(x => x.Name).Distinct().ToList(), max);
 
     private static string Names(IReadOnlyList<string> names, int max) =>
-        names.Count <= max ? string.Join(", ", names) : string.Join(", ", names.Take(max)) + $" e mais {names.Count - max}";
+        names.Count <= max ? string.Join(", ", names) : string.Join(", ", names.Take(max)) + L.F($" e mais {names.Count - max}");
 
     public static string Ago(TimeSpan t) =>
-        t.TotalMinutes < 1 ? "menos de 1 min"
+        t.TotalMinutes < 1 ? L.T("menos de 1 min")
         : t.TotalMinutes < 60 ? $"{(int)t.TotalMinutes} min"
         : t.TotalHours < 48 ? $"{(int)t.TotalHours} h {t.Minutes} min"
-        : $"{(int)t.TotalDays} dias";
+        : L.F($"{(int)t.TotalDays} dias");
 }

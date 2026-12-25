@@ -1,13 +1,14 @@
 <UserControl x:Class="DeepUninstaller.App.Controls.TitleBar"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:c="clr-namespace:DeepUninstaller.App.Controls"
              Height="38">
     <Grid Background="Transparent">
         <TextBlock x:Name="TitleText" Margin="16,0,0,0" VerticalAlignment="Center" FontSize="12" Foreground="{StaticResource Faint}"/>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">
-            <Button x:Name="MinBtn" Style="{StaticResource ChromeBtn}" Content="&#xE921;" Click="Min_Click" WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="Minimizar"/>
-            <Button x:Name="MaxBtn" Style="{StaticResource ChromeBtn}" Content="&#xE922;" Click="Max_Click" WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="Maximizar"/>
-            <Button Style="{StaticResource CloseBtn}" Content="&#xE8BB;" Click="Close_Click" WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="Fechar"/>
+            <Button x:Name="MinBtn" Style="{StaticResource ChromeBtn}" Content="&#xE921;" Click="Min_Click" WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="{c:T 'Minimizar'}"/>
+            <Button x:Name="MaxBtn" Style="{StaticResource ChromeBtn}" Content="&#xE922;" Click="Max_Click" WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="{c:T 'Maximizar'}"/>
+            <Button Style="{StaticResource CloseBtn}" Content="&#xE8BB;" Click="Close_Click" WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="{c:T 'Fechar'}"/>
         </StackPanel>
     </Grid>
 </UserControl>

@@ -73,11 +73,12 @@ static class Installer
     // ───────────────────────────── instalar ─────────────────────────────
     public static void Install(string dir, bool desktopShortcut, IProgress<(double, string)> p)
     {
-        var self = Environment.ProcessPath ?? throw new InvalidOperationException("Não foi possível localizar o executável.");
+        var self = Environment.ProcessPath ?? throw new InvalidOperationException(L.T("Não foi possível localizar o executável."));
         var exe = Path.Combine(dir, ExeName);
 
-        p.Report((2, "Verificando…"));
+        p.Report((2, L.T("Verificando…")));
         var previousDir = ReadInstallDir();
+        var previousVersion = ReadInstalledVersion();
         CloseRunningApp(dir);
         if (previousDir != null && !SameDir(previousDir, dir)) CloseRunningApp(previousDir);
         Directory.CreateDirectory(dir);
@@ -96,7 +97,7 @@ static class Installer
                 {
                     dst.Write(buf, 0, n);
                     done += n;
-                    p.Report((2 + 83.0 * done / total, "Copiando arquivos…"));
+                    p.Report((2 + 83.0 * done / total, L.T("Copiando arquivos…")));
                 }
             }
             File.Move(tmp, exe, overwrite: true);
@@ -109,7 +110,7 @@ static class Installer
         // Instalado antes em outra pasta: sem isso, a cópia antiga ficava esquecida lá (e o registro apontava só para a nova).
         if (previousDir != null && !SameDir(previousDir, dir))
         {
-            p.Report((87, "Removendo a versão da pasta antiga…"));
+            p.Report((87, L.T("Removendo a versão da pasta antiga…")));
             foreach (var f in new[] { ExeName, LegacyUninstallExe, "DeepUninstaller.pdb", "DeepUninstaller.Core.pdb" })
                 TryDelete(Path.Combine(previousDir, f));
             try { if (Directory.Exists(previousDir) && !Directory.EnumerateFileSystemEntries(previousDir).Any()) Directory.Delete(previousDir); }
@@ -117,13 +118,21 @@ static class Installer
         }
 
         // 2) atalhos
-        p.Report((90, "Criando atalhos…"));
+        p.Report((90, L.T("Criando atalhos…")));
         CreateShortcut(StartMenuLink, exe, dir);
         if (desktopShortcut) CreateShortcut(DesktopLink, exe, dir);
         else TryDelete(DesktopLink);
 
-        // 3) registro em "Aplicativos instalados" — o desinstalador é o próprio programa
-        p.Report((97, "Registrando no Windows…"));
+        // 3) botão direito e abertura com o Windows. Instalação nova liga o menu; atualização respeita o que a pessoa escolheu.
+        try
+        {
+            if (previousDir == null || previousVersion < new System.Version(1, 3, 0) || ShellIntegration.IsMenuRegistered) ShellIntegration.RegisterMenu(exe, L.T("Desinstalar com DeepUninstaller"));
+            if (ShellIntegration.IsAutoStart) ShellIntegration.SetAutoStart(true, exe);   // a pasta pode ter mudado
+        }
+        catch (Exception ex) { Log.Warn("Integração com o Windows falhou", ex); }
+
+        // 4) registro em "Aplicativos instalados" — o desinstalador é o próprio programa
+        p.Report((97, L.T("Registrando no Windows…")));
         using (var k = Registry.LocalMachine.CreateSubKey(RegKey))
         {
             k.SetValue("DisplayName", AppName);
@@ -138,7 +147,7 @@ static class Installer
             k.SetValue("NoRepair", 1, RegistryValueKind.DWord);
         }
         Log.Info($"DeepUninstaller {Version} instalado em {dir}");
-        p.Report((100, "Concluído"));
+        p.Report((100, L.T("Concluído")));
     }
 
     // ───────────────────────────── desinstalar ─────────────────────────────
@@ -146,28 +155,29 @@ static class Installer
     public static List<string> Uninstall(string dir, bool purgeData, IProgress<(double, string)> p)
     {
         var warnings = new List<string>();
-        p.Report((5, "Verificando…"));
+        p.Report((5, L.T("Verificando…")));
         CloseRunningApp(dir);
 
         // Os bloqueios de processo são configurações do Windows (IFEO, serviços, tarefas, inicialização): sem o
         // DeepUninstaller ninguém saberia por que aqueles programas não abrem mais. Sempre desfaz.
-        p.Report((15, "Desfazendo os bloqueios de processos…"));
+        p.Report((15, L.T("Desfazendo os bloqueios de processos…")));
         try
         {
             var errors = ProcessBlocker.RestoreAll();
             if (errors.Count > 0)
             {
-                warnings.Add("Alguns bloqueios de processos não puderam ser desfeitos:");
+                warnings.Add(L.T("Alguns bloqueios de processos não puderam ser desfeitos:"));
                 warnings.AddRange(errors.Take(10).Select(e => "• " + e));
             }
         }
-        catch (Exception ex) { warnings.Add("Não foi possível desfazer os bloqueios de processos: " + ex.Message); Log.Error("RestoreAll falhou", ex); }
+        catch (Exception ex) { warnings.Add(L.T("Não foi possível desfazer os bloqueios de processos: ") + ex.Message); Log.Error("RestoreAll falhou", ex); }
 
-        p.Report((30, "Removendo atalhos…"));
+        p.Report((30, L.T("Removendo atalhos…")));
         TryDelete(StartMenuLink);
         TryDelete(DesktopLink);
+        ShellIntegration.RemoveAll();
 
-        p.Report((45, "Removendo arquivos…"));
+        p.Report((45, L.T("Removendo arquivos…")));
         // remove só o que o instalador criou — nunca a pasta inteira às cegas
         var self = Environment.ProcessPath ?? "";
         if (Directory.Exists(dir))
@@ -179,35 +189,35 @@ static class Installer
             }
         }
 
-        p.Report((60, "Limpando o registro…"));
+        p.Report((60, L.T("Limpando o registro…")));
         try { Registry.LocalMachine.DeleteSubKeyTree(RegKey, false); } catch (Exception ex) { Log.Swallowed(ex); }
 
         // registrado antes de apagar os dados (senão o log recriaria a pasta)
         Log.Info("DeepUninstaller desinstalado" + (purgeData ? " (apagando dados)" : ""));
         if (purgeData)
         {
-            p.Report((70, "Apagando a quarentena em todas as unidades…"));
+            p.Report((70, L.T("Apagando a quarentena em todas as unidades…")));
             try
             {
                 var scheduled = QuarantineManager.PurgeEverything();
-                if (scheduled > 0) warnings.Add($"{scheduled} arquivo(s) da quarentena estavam em uso e serão apagados na próxima reinicialização.");
+                if (scheduled > 0) warnings.Add(L.F($"{scheduled} arquivo(s) da quarentena estavam em uso e serão apagados na próxima reinicialização."));
             }
-            catch (Exception ex) { warnings.Add("Parte da quarentena não pôde ser apagada: " + ex.Message); }
+            catch (Exception ex) { warnings.Add(L.T("Parte da quarentena não pôde ser apagada: ") + ex.Message); }
 
-            p.Report((85, "Apagando dados…"));
+            p.Report((85, L.T("Apagando dados…")));
             var data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), AppName);
             try { if (Directory.Exists(data)) QuarantineManager.ForceDelete(data); }
-            catch (Exception ex) { warnings.Add("Parte dos dados não pôde ser apagada: " + ex.Message); }
+            catch (Exception ex) { warnings.Add(L.T("Parte dos dados não pôde ser apagada: ") + ex.Message); }
         }
 
         // o executável não consegue apagar a si mesmo: um cmd oculto faz isso depois que ele fechar
-        p.Report((95, "Finalizando…"));
+        p.Report((95, L.T("Finalizando…")));
         if (self.Length > 0 && PathUtil.IsStrictlyUnder(self, dir))
         {
             var cmd = $"/c ping 127.0.0.1 -n 3 >nul & del /f /q \"{self}\" & rmdir \"{dir}\"";
             Process.Start(new ProcessStartInfo("cmd.exe", cmd) { CreateNoWindow = true, UseShellExecute = false, WindowStyle = ProcessWindowStyle.Hidden });
         }
-        p.Report((100, "Concluído"));
+        p.Report((100, L.T("Concluído")));
         return warnings;
     }
 
@@ -237,7 +247,7 @@ static class Installer
 
     static void CreateShortcut(string lnk, string target, string workDir)
     {
-        var t = Type.GetTypeFromProgID("WScript.Shell") ?? throw new InvalidOperationException("WScript.Shell indisponível.");
+        var t = Type.GetTypeFromProgID("WScript.Shell") ?? throw new InvalidOperationException(L.T("WScript.Shell indisponível."));
         dynamic sh = Activator.CreateInstance(t)!;
         try
         {

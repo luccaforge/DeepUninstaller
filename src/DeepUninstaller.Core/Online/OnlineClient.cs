@@ -86,7 +86,7 @@ public sealed class HttpOnlineClient : IOnlineClient
                 {
                     await dst.WriteAsync(buf.AsMemory(0, n), ct);
                     total += n;
-                    if (total - last > 2_000_000) { last = total; progress?.Report($"Baixando a lista de saves dos jogos… {Format.Bytes(total)}"); }
+                    if (total - last > 2_000_000) { last = total; progress?.Report(L.F($"Baixando a lista de saves dos jogos… {Format.Bytes(total)}")); }
                 }
             }
             File.Move(tmp, destination, true);

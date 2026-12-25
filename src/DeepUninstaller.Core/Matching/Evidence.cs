@@ -128,7 +128,7 @@ public static partial class EvidenceBuilder
             var prot = ProtectionList.CheckPath(dir);
             if (prot.blocked || prot.reason != null)
             {
-                if (!derived) warnings?.Add($"A pasta informada pelo programa ({dir}) é protegida e foi ignorada: {prot.reason}");
+                if (!derived) warnings?.Add(L.F($"A pasta informada pelo programa ({dir}) é protegida e foi ignorada: {prot.reason}"));
                 return;
             }
             if (derived)
@@ -185,7 +185,9 @@ public static partial class EvidenceBuilder
         foreach (var w in TextNorm.Words(app.Name))
             if (w.Length >= 6 && !GenericWords.Contains(w) && !NameMatcher.NeverMatch.Contains(w) && !ev.NameTokens.Contains(w)) ev.WordTokens.Add(w);
 
-        ev.InstallDirs.AddRange(ResolveInstallDirs(app, ev.Warnings));
+        // App da Loja: a pasta em WindowsApps é protegida de propósito (quem apaga é o Windows), não é um dado suspeito.
+        ev.InstallDirs.AddRange(ResolveInstallDirs(app, app.IsPackaged ? null : ev.Warnings));
+        if (app.IsPackaged && app.MainExePath != null) AddExe(ev, app.MainExePath);
 
         // Programa solto sem pasta própria (um .exe direto em Downloads): o próprio arquivo é a "instalação".
         if (app.IsPortable && ev.InstallDirs.Count == 0 && app.MainExePath != null)
@@ -207,7 +209,7 @@ public static partial class EvidenceBuilder
             if (inside >= 2)
             {
                 ev.InstallDirs.Remove(d);
-                ev.Warnings.Add($"A pasta {d} contém vários outros programas e não será tratada como pasta de instalação.");
+                ev.Warnings.Add(L.F($"A pasta {d} contém vários outros programas e não será tratada como pasta de instalação."));
             }
         }
 
@@ -247,7 +249,7 @@ public static partial class EvidenceBuilder
                     if (!ev.HostedComponents.Contains(o.Name))
                     {
                         ev.HostedComponents.Add(o.Name);
-                        ev.Warnings.Add($"“{o.Name}” é um componente instalado dentro da pasta deste programa e será removido junto com ele.");
+                        ev.Warnings.Add(L.F($"“{o.Name}” é um componente instalado dentro da pasta deste programa e será removido junto com ele."));
                     }
                 }
                 else if (d.Equals(od, StringComparison.OrdinalIgnoreCase))
@@ -255,13 +257,13 @@ public static partial class EvidenceBuilder
                     // Mesma pasta e ela é do outro programa: o alvo é um componente dele.
                     // (Se o alvo tem uma subpasta própria dentro do outro, ela continua sendo do alvo.)
                     ev.HostDirs.Add((d, o.Name));
-                    ev.Warnings.Add($"Este programa está atrelado a “{o.Name}” (o programa principal, em {d}). A pasta e os arquivos do programa principal ficam intactos: só os arquivos deste componente, os caches e as sobras dele serão removidos.");
+                    ev.Warnings.Add(L.F($"Este programa está atrelado a “{o.Name}” (o programa principal, em {d}). A pasta e os arquivos do programa principal ficam intactos: só os arquivos deste componente, os caches e as sobras dele serão removidos."));
                 }
             }
             var pubs = new HashSet<string>(TextNorm.PublisherVariants(o.Publisher));
             ev.OtherApps.Add(new OtherApp(o.Name, dirs, oTokens, pubs, component));
             if (app.IsGhost && !component && oTokens.Overlaps(ev.NameTokens))
-                ev.Warnings.Add($"Existe um programa instalado com nome parecido: “{o.Name}”. Itens com esse mesmo nome ficam como PERIGOSOS, porque podem ser dele e não do programa que foi removido.");
+                ev.Warnings.Add(L.F($"Existe um programa instalado com nome parecido: “{o.Name}”. Itens com esse mesmo nome ficam como PERIGOSOS, porque podem ser dele e não do programa que foi removido."));
             if (pubs.Overlaps(ev.PublisherTokens)) ev.PublisherHasOtherApps = true;
         }
         // Componente: a pasta do programa principal deixa de ser "pasta de instalação" deste alvo.
@@ -305,9 +307,9 @@ public static partial class EvidenceBuilder
         }
 
         if (SharedRuntimeRx().IsMatch(app.Name) || SystemPublishers.Any(p => (app.Publisher ?? "").StartsWith(p, StringComparison.OrdinalIgnoreCase)))
-            ev.Warnings.Add("Este item parece ser um componente do sistema, driver ou runtime compartilhado. Outros programas podem depender dele — remova só se tiver certeza.");
-        if (ev.InstallDirs.Count == 0 && ev.HostDirs.Count == 0)
-            ev.Warnings.Add("O programa não informa a pasta de instalação; a busca será feita só pelo nome (mais itens ficarão como “Atenção”).");
+            ev.Warnings.Add(L.T("Este item parece ser um componente do sistema, driver ou runtime compartilhado. Outros programas podem depender dele — remova só se tiver certeza."));
+        if (ev.InstallDirs.Count == 0 && ev.HostDirs.Count == 0 && !app.IsPackaged)
+            ev.Warnings.Add(L.T("O programa não informa a pasta de instalação; a busca será feita só pelo nome (mais itens ficarão como “Atenção”)."));
 
         return ev;
     }
@@ -339,21 +341,21 @@ public static class NameMatcher
         var n = TextNorm.Compact(leafName);
         if (n.Length < 3 || NeverMatch.Contains(n)) return null;
         Match? m = null;
-        if (ev.FolderTokens.Contains(n)) m = new(85, "Mesmo nome da pasta de instalação");
-        else if (ev.NameTokens.Contains(n)) m = new(80, "Mesmo nome do programa");
-        else if (ev.ExeTokens.Contains(n)) m = new(65, "Mesmo nome de um executável do programa");
+        if (ev.FolderTokens.Contains(n)) m = new(85, L.T("Mesmo nome da pasta de instalação"));
+        else if (ev.NameTokens.Contains(n)) m = new(80, L.T("Mesmo nome do programa"));
+        else if (ev.ExeTokens.Contains(n)) m = new(65, L.T("Mesmo nome de um executável do programa"));
         else
         {
             foreach (var t in ev.NameTokens.Concat(ev.FolderTokens))
             {
-                if (t.Length >= 6 && n.Contains(t)) { m = new(50, $"O nome contém “{t}”"); break; }
-                if (n.Length >= 6 && t.StartsWith(n) && n.Length >= t.Length * 0.6) { m = new(45, "Nome parecido com o do programa"); break; }
-                if (parentIsPublisher && t.Length >= 4 && (n.Contains(t) || (n.Length >= 4 && t.Contains(n)))) { m = new(55, "Nome parecido, dentro da pasta do fabricante"); break; }
+                if (t.Length >= 6 && n.Contains(t)) { m = new(50, L.F($"O nome contém “{t}”")); break; }
+                if (n.Length >= 6 && t.StartsWith(n) && n.Length >= t.Length * 0.6) { m = new(45, L.T("Nome parecido com o do programa")); break; }
+                if (parentIsPublisher && t.Length >= 4 && (n.Contains(t) || (n.Length >= 4 && t.Contains(n)))) { m = new(55, L.T("Nome parecido, dentro da pasta do fabricante")); break; }
             }
         }
-        if (m is null && ev.WordTokens.Contains(n)) m = new(55, $"Corresponde à palavra “{leafName}” do nome do programa");
+        if (m is null && ev.WordTokens.Contains(n)) m = new(55, L.F($"Corresponde à palavra “{leafName}” do nome do programa"));
         if (m != null && parentIsPublisher)
-            m = m with { Confidence = Math.Min(95, m.Confidence + 10), Reason = m.Reason + ", dentro da pasta do fabricante" };
+            m = m with { Confidence = Math.Min(95, m.Confidence + 10), Reason = m.Reason + L.T(", dentro da pasta do fabricante") };
         return m;
     }
 

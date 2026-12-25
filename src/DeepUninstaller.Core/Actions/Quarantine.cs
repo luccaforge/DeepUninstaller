@@ -10,8 +10,22 @@ namespace DeepUninstaller.Core.Actions;
 /// <summary>Pending = gravado no manifesto ANTES de mexer no item (journal); se o programa cair no meio, a sessão é conferida ao reabrir.</summary>
 public enum ItemStatus { Pending, Done, Failed, Restored, Simulated }
 
+/// <summary>O que fazer ao restaurar quando o item original já existe (o programa foi reinstalado, por exemplo).</summary>
+public enum RestoreConflict
+{
+    /// <summary>Não mexe: devolve um erro para este item.</summary>
+    Stop,
+    /// <summary>Junta as pastas; arquivo repetido: fica o atual e o da quarentena é salvo ao lado, com outro nome.</summary>
+    MergeKeepCurrent,
+    /// <summary>Junta as pastas; arquivo repetido: volta o da quarentena e o atual é salvo ao lado, com outro nome.</summary>
+    MergePreferQuarantine,
+}
+
 public sealed class QuarantineItem
 {
+    /// <summary>Lido pelos leitores de tela.</summary>
+    public override string ToString() => $"{StatusLabel}: {DisplayPath}";
+
     public FindingKind Kind { get; set; }
     public FindingCategory Category { get; set; }
     public string OriginalPath { get; set; } = "";
@@ -27,11 +41,11 @@ public sealed class QuarantineItem
     public string DisplayPath => ValueName != null ? $"{OriginalPath}  →  {ValueName}" : OriginalPath;
     public string StatusLabel => Status switch
     {
-        ItemStatus.Done => "Na quarentena",
-        ItemStatus.Failed => "Falhou",
-        ItemStatus.Restored => "Restaurado",
-        ItemStatus.Simulated => "Simulado",
-        _ => "Pendente"
+        ItemStatus.Done => L.T("Na quarentena"),
+        ItemStatus.Failed => L.T("Falhou"),
+        ItemStatus.Restored => L.T("Restaurado"),
+        ItemStatus.Simulated => L.T("Simulado"),
+        _ => L.T("Pendente")
     };
 }
 
@@ -60,15 +74,27 @@ public sealed class QuarantineSession
     public bool Recovered { get; set; }
     public List<string> VolumeFolders { get; set; } = new();
     public List<QuarantineItem> Items { get; set; } = new();
+    /// <summary>O usuário pediu para guardar por mais tempo: a limpeza automática espera até esta data.</summary>
+    public DateTime? KeepUntilUtc { get; set; }
+
+    /// <summary>Tem saves de jogo guardados (prazo maior na limpeza automática).</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public bool HasSaves => Items.Any(i => i.Status == ItemStatus.Done && i.Category == FindingCategory.Saves);
+    /// <summary>Pasta/arquivo que já existe de novo no lugar original.</summary>
+    public static bool Conflicts(QuarantineItem i) => i.Status == ItemStatus.Done && i.Kind switch
+    {
+        FindingKind.Directory => Directory.Exists(i.OriginalPath),
+        FindingKind.File => File.Exists(i.OriginalPath),
+        _ => false,
+    };
 
     [System.Text.Json.Serialization.JsonIgnore] public string Folder { get; set; } = "";
     public long TotalSize => Items.Where(i => i.Status == ItemStatus.Done).Sum(i => i.Size);
-    public string CreatedLabel => CreatedUtc.ToLocalTime().ToString("dd/MM/yyyy HH:mm");
+    public string CreatedLabel => CreatedUtc.ToLocalTime().ToString(L.DateTime);
     public string SizeLabel => Format.Bytes(TotalSize);
     public int DoneCount => Items.Count(i => i.Status == ItemStatus.Done);
     public int FailedCount => Items.Count(i => i.Status == ItemStatus.Failed);
-    public string StateLabel => Restored ? "Restaurada"
-        : $"{DoneCount} na quarentena" + (FailedCount > 0 ? $", {FailedCount} falha(s)" : "") + (Recovered ? " (interrompida — conferida)" : "");
+    public string StateLabel => Restored ? L.T("Restaurada")
+        : L.F($"{DoneCount} na quarentena") + (FailedCount > 0 ? L.F($", {FailedCount} falha(s)") : "") + (Recovered ? L.T(" (interrompida — conferida)") : "");
 }
 
 public static class QuarantineManager
@@ -81,7 +107,7 @@ public static class QuarantineManager
     private static int Order(FindingKind k) => k switch
     {
         FindingKind.Service => 0, FindingKind.ScheduledTask => 1, FindingKind.LauncherEntry => 2,
-        FindingKind.File => 3, FindingKind.Directory => 4, FindingKind.RegistryValue => 5, FindingKind.RegistryKey => 6, _ => 9
+        FindingKind.File => 3, FindingKind.Directory => 4, FindingKind.PathEntry => 5, FindingKind.RegistryValue => 5, FindingKind.RegistryKey => 6, _ => 9
     };
 
     public static QuarantineSession Execute(string appName, IEnumerable<Finding> findings, bool dryRun, IProgress<string>? progress = null)
@@ -124,13 +150,13 @@ public static class QuarantineManager
                 switch (f.Kind)
                 {
                     case FindingKind.Directory:
-                        if (!Directory.Exists(f.Path)) throw new IOException("Já não existe");
+                        if (!Directory.Exists(f.Path)) throw new IOException(L.T("Já não existe"));
                         item.StoredPath = Path.Combine(store, PathUtil.Leaf(f.Path));
                         SaveManifest(s);
                         Directory.Move(f.Path, item.StoredPath);
                         break;
                     case FindingKind.File:
-                        if (!File.Exists(f.Path)) throw new IOException("Já não existe");
+                        if (!File.Exists(f.Path)) throw new IOException(L.T("Já não existe"));
                         item.StoredPath = Path.Combine(store, Path.GetFileName(f.Path));
                         SaveManifest(s);
                         File.Move(f.Path, item.StoredPath);
@@ -163,6 +189,12 @@ public static class QuarantineManager
                     case FindingKind.LauncherEntry:
                         item.Data = RemoveEpicEntry(f.Path, f.ValueName!);
                         break;
+                    case FindingKind.PathEntry:
+                        // Data = posição no PATH; gravada antes de mexer para a restauração voltar ao mesmo lugar.
+                        item.Data = PathVariable.Entries(f.Path).FindIndex(p => p.Equals(f.ValueName, StringComparison.OrdinalIgnoreCase)).ToString();
+                        SaveManifest(s);
+                        PathVariable.Remove(f.Path, f.ValueName!);
+                        break;
                 }
                 item.Status = ItemStatus.Done;
             }
@@ -176,12 +208,12 @@ public static class QuarantineManager
         }
         s.Completed = true;
         SaveManifest(s);
-        History($"Quarentena  “{appName}”: {s.DoneCount} item(ns), {s.SizeLabel}" + (s.FailedCount > 0 ? $", {s.FailedCount} falha(s)" : "") + $"  [sessão {s.Id}]");
+        History(L.F($"Quarentena  “{appName}”: {s.DoneCount} item(ns), {s.SizeLabel}") + (s.FailedCount > 0 ? L.F($", {s.FailedCount} falha(s)") : "") + L.F($"  [sessão {s.Id}]"));
         return s;
     }
 
     private static string FriendlyIo(Exception ex) =>
-        ex.HResult is unchecked((int)0x80070020) or unchecked((int)0x80070021) ? "Arquivo em uso por outro programa (feche-o ou agende para a reinicialização)" : ex.Message;
+        ex.HResult is unchecked((int)0x80070020) or unchecked((int)0x80070021) ? L.T("Arquivo em uso por outro programa (feche-o ou agende para a reinicialização)") : ex.Message;
 
     /// <summary>Guarda na mesma unidade do item, para que mover seja instantâneo mesmo em jogos de 100 GB.</summary>
     private static string StoreFolder(QuarantineSession s, string original)
@@ -208,19 +240,19 @@ public static class QuarantineManager
     private static void ExportKey(string key, string file)
     {
         var (code, outp) = ProcUtil.Run("reg.exe", $"export \"{RegUtil.ToNative(key)}\" \"{file}\" /y /reg:64");
-        if (code != 0) throw new IOException("Falha ao exportar a chave: " + outp.Trim());
+        if (code != 0) throw new IOException(L.T("Falha ao exportar a chave: ") + outp.Trim());
     }
 
     private static void DeleteKey(string key)
     {
         var parent = RegUtil.Parent(key);
-        using var pk = RegUtil.Open(parent, writable: true) ?? throw new IOException("Sem acesso à chave pai");
+        using var pk = RegUtil.Open(parent, writable: true) ?? throw new IOException(L.T("Sem acesso à chave pai"));
         pk.DeleteSubKeyTree(PathUtil.Leaf(key), throwOnMissingSubKey: false);
     }
 
     private static void BackupValue(string key, string? name, QuarantineItem item)
     {
-        using var k = RegUtil.Open(key) ?? throw new IOException("Sem acesso à chave");
+        using var k = RegUtil.Open(key) ?? throw new IOException(L.T("Sem acesso à chave"));
         var kind = k.GetValueKind(name);
         var val = k.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
         item.RegKind = kind;
@@ -235,7 +267,7 @@ public static class QuarantineManager
 
     private static void DeleteValue(string key, string? name)
     {
-        using var k = RegUtil.Open(key, writable: true) ?? throw new IOException("Sem acesso à chave");
+        using var k = RegUtil.Open(key, writable: true) ?? throw new IOException(L.T("Sem acesso à chave"));
         k.DeleteValue(name ?? "", throwOnMissingValue: false);
     }
 
@@ -243,7 +275,7 @@ public static class QuarantineManager
 
     private static ServiceSnapshot ReadService(string name)
     {
-        using var k = RegUtil.Open(ServiceKey(name)) ?? throw new IOException("Serviço não encontrado no registro");
+        using var k = RegUtil.Open(ServiceKey(name)) ?? throw new IOException(L.T("Serviço não encontrado no registro"));
         var snap = new ServiceSnapshot
         {
             ImagePath = k.GetValue("ImagePath", null, RegistryValueOptions.DoNotExpandEnvironmentNames) as string,
@@ -316,7 +348,7 @@ public static class QuarantineManager
         var root = JsonNode.Parse(File.ReadAllText(datFile))!.AsObject();
         var list = root["InstallationList"]!.AsArray();
         var entry = list.FirstOrDefault(e => string.Equals(e?["AppName"]?.GetValue<string>(), appName, StringComparison.OrdinalIgnoreCase))
-                    ?? throw new IOException("Entrada não encontrada");
+                    ?? throw new IOException(L.T("Entrada não encontrada"));
         var json = entry.ToJsonString();
         list.Remove(entry);
         // Atômico e com cópia .bak: uma falha no meio nunca corrompe a biblioteca da Epic.
@@ -380,16 +412,17 @@ public static class QuarantineManager
                 FindingKind.RegistryValue => i.Data != null && !ValueExists(i.OriginalPath, i.ValueName),
                 FindingKind.ScheduledTask => i.StoredPath != null && File.Exists(i.StoredPath) && !File.Exists(KnownDirs.TasksDir + i.OriginalPath),
                 FindingKind.LauncherEntry => i.Data != null && !EpicEntryPresent(i.OriginalPath, i.Data),
+                FindingKind.PathEntry => i.Data != null && !PathVariable.Entries(i.OriginalPath).Contains(i.ValueName ?? "", StringComparer.OrdinalIgnoreCase),
                 _ => false
             };
             i.Status = moved ? ItemStatus.Done : ItemStatus.Failed;
-            if (!moved) i.Error = "Interrompido antes de remover (o item continua no lugar original)";
+            if (!moved) i.Error = L.T("Interrompido antes de remover (o item continua no lugar original)");
         }
         s.Completed = true;
         s.Recovered = true;
         try { SaveManifest(s); } catch (Exception ex) { Log.Swallowed(ex); }
         Log.Warn($"Sessão {s.Id} tinha sido interrompida: {s.DoneCount} item(ns) confirmados na quarentena.");
-        History($"Sessão interrompida conferida  “{s.AppName}”: {s.DoneCount} item(ns) na quarentena  [sessão {s.Id}]");
+        History(L.F($"Sessão interrompida conferida  “{s.AppName}”: {s.DoneCount} item(ns) na quarentena  [sessão {s.Id}]"));
     }
 
     private static bool ValueExists(string key, string? name)
@@ -398,26 +431,36 @@ public static class QuarantineManager
         return k?.GetValueNames().Contains(name ?? "", StringComparer.OrdinalIgnoreCase) == true;
     }
 
-    /// <summary>Desfaz a sessão (na ordem inversa).</summary>
-    public static List<string> Restore(QuarantineSession s, IProgress<string>? progress = null)
+    /// <summary>
+    /// Desfaz a sessão (na ordem inversa). <paramref name="only"/> = só estes itens (null = todos);
+    /// <paramref name="conflict"/> = o que fazer quando a pasta/arquivo original já existe de novo.
+    /// </summary>
+    public static List<string> Restore(QuarantineSession s, IProgress<string>? progress = null, IReadOnlyCollection<QuarantineItem>? only = null,
+        RestoreConflict conflict = RestoreConflict.Stop)
     {
         var errors = new List<string>();
         bool serviceNeedsReboot = false;
-        foreach (var item in Enumerable.Reverse(s.Items).Where(i => i.Status == ItemStatus.Done))
+        foreach (var item in Enumerable.Reverse(s.Items).Where(i => i.Status == ItemStatus.Done && (only == null || only.Contains(i))).ToList())
         {
-            progress?.Report("Restaurando " + item.DisplayPath);
+            progress?.Report(L.T("Restaurando ") + item.DisplayPath);
             try
             {
                 switch (item.Kind)
                 {
                     case FindingKind.Directory:
-                        if (Directory.Exists(item.OriginalPath)) throw new IOException("Já existe uma pasta no local original");
+                        if (Directory.Exists(item.OriginalPath))
+                        {
+                            if (conflict == RestoreConflict.Stop) throw new IOException(L.T("Já existe uma pasta no local original"));
+                            MergeInto(item.StoredPath!, item.OriginalPath, conflict);
+                            break;
+                        }
                         Directory.CreateDirectory(Path.GetDirectoryName(item.OriginalPath)!);
                         Directory.Move(item.StoredPath!, item.OriginalPath);
                         break;
                     case FindingKind.File:
                         Directory.CreateDirectory(Path.GetDirectoryName(item.OriginalPath)!);
-                        File.Move(item.StoredPath!, item.OriginalPath, overwrite: false);
+                        if (File.Exists(item.OriginalPath) && conflict != RestoreConflict.Stop) MergeFile(item.StoredPath!, item.OriginalPath, conflict);
+                        else File.Move(item.StoredPath!, item.OriginalPath, overwrite: false);
                         break;
                     case FindingKind.RegistryKey:
                         var (code, outp) = ProcUtil.Run("reg.exe", $"import \"{item.StoredPath}\" /reg:64");
@@ -438,6 +481,9 @@ public static class QuarantineManager
                         root["InstallationList"]!.AsArray().Add(JsonNode.Parse(item.Data!));
                         AtomicFile.WriteAllText(item.OriginalPath, root.ToJsonString(Json), keepBackup: true);
                         break;
+                    case FindingKind.PathEntry:
+                        PathVariable.Add(item.OriginalPath, item.ValueName!, int.TryParse(item.Data, out var pos) ? pos : -1);
+                        break;
                 }
                 item.Status = ItemStatus.Restored;
                 SaveManifest(s);
@@ -450,16 +496,78 @@ public static class QuarantineManager
         }
         s.Restored = s.Items.All(i => i.Status != ItemStatus.Done);
         SaveManifest(s);
-        History($"Restauração “{s.AppName}”: {s.Items.Count(i => i.Status == ItemStatus.Restored)} item(ns) de volta" + (errors.Count > 0 ? $", {errors.Count} erro(s)" : "") + $"  [sessão {s.Id}]");
+        History(L.F($"Restauração “{s.AppName}”: {s.Items.Count(i => i.Status == ItemStatus.Restored)} item(ns) de volta") + (errors.Count > 0 ? L.F($", {errors.Count} erro(s)") : "") + L.F($"  [sessão {s.Id}]"));
         if (s.Restored) Purge(s);
         if (serviceNeedsReboot)
-            errors.Add("Algum serviço restaurado só volta a funcionar após reiniciar o computador.");
+            errors.Add(L.T("Algum serviço restaurado só volta a funcionar após reiniciar o computador."));
         return errors;
+    }
+
+    /// <summary>
+    /// Junta a pasta guardada com a que já existe, arquivo por arquivo. Nenhum conteúdo se perde: quando os dois lados têm o mesmo
+    /// arquivo com conteúdo diferente, um fica com o nome original e o outro é salvo ao lado. Se cair no meio, o que falta continua
+    /// na quarentena e dá para repetir.
+    /// </summary>
+    internal static void MergeInto(string stored, string target, RestoreConflict conflict)
+    {
+        foreach (var entry in Directory.EnumerateFileSystemEntries(stored, "*", new EnumerationOptions { IgnoreInaccessible = false, AttributesToSkip = 0 }).ToList())
+        {
+            var dest = Path.Combine(target, Path.GetFileName(entry));
+            var attrs = File.GetAttributes(entry);
+            bool isDir = attrs.HasFlag(FileAttributes.Directory);
+            if (!Directory.Exists(dest) && !File.Exists(dest))
+            {
+                if (isDir) Directory.Move(entry, dest); else File.Move(entry, dest);
+                continue;
+            }
+            // Pastas de verdade dos dois lados: desce. Links nunca são seguidos.
+            if (isDir && !attrs.HasFlag(FileAttributes.ReparsePoint) && Directory.Exists(dest) && !PathUtil.IsReparsePoint(dest)) MergeInto(entry, dest, conflict);
+            else if (!isDir && File.Exists(dest)) MergeFile(entry, dest, conflict);
+            else if (isDir) Directory.Move(entry, FreeName(dest, "quarentena"));
+            else File.Move(entry, FreeName(dest, "quarentena"));
+        }
+        Directory.Delete(stored, recursive: false);   // só apaga se ficou mesmo vazia
+    }
+
+    private static void MergeFile(string stored, string dest, RestoreConflict conflict)
+    {
+        if (SameContent(stored, dest))
+        {
+            File.SetAttributes(stored, FileAttributes.Normal);
+            File.Delete(stored);
+        }
+        else if (conflict == RestoreConflict.MergePreferQuarantine)
+        {
+            File.Move(dest, FreeName(dest, "atual"));
+            File.Move(stored, dest);
+        }
+        else File.Move(stored, FreeName(dest, "quarentena"));
+    }
+
+    /// <summary>"save.dat" → "save (quarentena).dat", "save (quarentena 2).dat"...</summary>
+    private static string FreeName(string path, string label)
+    {
+        var dir = Path.GetDirectoryName(path)!;
+        var stem = Path.GetFileNameWithoutExtension(path);
+        var ext = Path.GetExtension(path);
+        for (int n = 1; ; n++)
+        {
+            var p = Path.Combine(dir, $"{stem} ({label}{(n > 1 ? " " + n : "")}){ext}");
+            if (!File.Exists(p) && !Directory.Exists(p)) return p;
+        }
+    }
+
+    private static bool SameContent(string a, string b)
+    {
+        if (new FileInfo(a).Length != new FileInfo(b).Length) return false;
+        using var fa = File.OpenRead(a);
+        using var fb = File.OpenRead(b);
+        return System.Security.Cryptography.SHA256.HashData(fa).AsSpan().SequenceEqual(System.Security.Cryptography.SHA256.HashData(fb));
     }
 
     private static void RestoreValue(QuarantineItem item)
     {
-        using var k = (RegUtil.Open(item.OriginalPath, true) ?? RegUtil.Create(item.OriginalPath)) ?? throw new IOException("Não foi possível abrir a chave");
+        using var k = (RegUtil.Open(item.OriginalPath, true) ?? RegUtil.Create(item.OriginalPath)) ?? throw new IOException(L.T("Não foi possível abrir a chave"));
         object data = item.RegKind switch
         {
             RegistryValueKind.MultiString => (item.Data ?? "").Split('\0'),
@@ -472,9 +580,10 @@ public static class QuarantineManager
     }
 
     /// <summary>Apaga de vez os arquivos guardados. Arquivos travados são agendados para a reinicialização.</summary>
-    public static int Purge(QuarantineSession s)
+    public static int Purge(QuarantineSession s, IProgress<string>? progress = null)
     {
         int scheduled = 0;
+        progress?.Report(L.F($"Excluindo {s.AppName}…"));
         foreach (var folder in s.VolumeFolders.Append(s.Folder))
         {
             if (!Directory.Exists(folder)) continue;
@@ -482,7 +591,7 @@ public static class QuarantineManager
             catch (Exception ex) { Log.Warn($"Não deu para apagar {folder} agora; agendado para a reinicialização", ex); scheduled += Native.ScheduleDeleteOnReboot(folder); }
             RemoveIfEmpty(Path.GetDirectoryName(folder));
         }
-        if (!s.Restored) History($"Exclusão definitiva “{s.AppName}”: {s.SizeLabel} liberados  [sessão {s.Id}]");
+        if (!s.Restored) History(L.F($"Exclusão definitiva “{s.AppName}”: {s.SizeLabel} liberados  [sessão {s.Id}]"));
         return scheduled;
     }
 
@@ -532,16 +641,28 @@ public static class QuarantineManager
         Directory.Delete(path, recursive: false);
     }
 
-    public static int AutoPurge(int days)
+    /// <summary>
+    /// Quando a sessão vence: <paramref name="days"/> depois da remoção, ou <paramref name="savesDays"/> se guarda saves de jogo.
+    /// null = nunca (0 dias desliga a limpeza daquele tipo). "Manter por mais tempo" sempre vence o prazo normal.
+    /// </summary>
+    public static DateTime? ExpiresUtc(QuarantineSession s, int days, int savesDays)
     {
-        if (days <= 0) return 0;
-        int n = 0;
-        foreach (var s in ListSessions().Where(s => s.CreatedUtc < DateTime.UtcNow.AddDays(-days)))
-        {
-            Purge(s);
-            n++;
-        }
-        return n;
+        // Saves nunca vencem ANTES do resto, mesmo que a configuração esteja trocada.
+        var d = s.HasSaves ? (savesDays <= 0 ? 0 : Math.Max(days, savesDays)) : days;
+        if (d <= 0 || days <= 0) return null;
+        var due = s.CreatedUtc.AddDays(d);
+        return s.KeepUntilUtc is { } keep && keep > due ? keep : due;
+    }
+
+    /// <summary>Sessões vencidas. Só LISTA: quem apaga é o usuário, depois do aviso.</summary>
+    public static List<QuarantineSession> Expired(int days, int savesDays) =>
+        ListSessions().Where(s => ExpiresUtc(s, days, savesDays) < DateTime.UtcNow).ToList();
+
+    /// <summary>Adia a limpeza automática desta sessão.</summary>
+    public static void KeepLonger(QuarantineSession s, int days)
+    {
+        s.KeepUntilUtc = DateTime.UtcNow.AddDays(days);
+        SaveManifest(s);
     }
 
     /// <summary>

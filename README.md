@@ -18,6 +18,18 @@ Se o DeepUninstaller já estiver instalado, o instalador mostra a versão instal
 
 Sem `--apply`, a remoção pela linha de comando é só uma simulação. Ela remove apenas o que a janela marcaria sozinha: saves, itens perigosos e itens bloqueados nunca saem por ali. Códigos de saída: 0 ok, 1 erro, 2 não encontrado, 3 nome ambíguo, 4 removido com falhas.
 
+Também dá para clicar com o botão direito num programa, atalho ou pasta e escolher **Desinstalar com DeepUninstaller** (no Windows 11, em "Mostrar mais opções").
+
+## O que ele faz
+- **Remove um programa ou vários de uma vez**: marque na lista e use "Desinstalar marcados". Cada um roda o próprio desinstalador, e você revisa as sobras de todos juntos.
+- **Apps da Microsoft Store e jogos do Xbox**, além de programas comuns, MSI, programas soltos, Steam, Epic, GOG, EA e Ubisoft.
+- **Sobras** de programas já removidos e escaneamento de pastas.
+- **Processos**: por que cada um está aberto, se vale fechar, e como impedir que ele reabra.
+- **Inicialização**: liga e desliga o que abre com o Windows, sem apagar nada.
+- **Monitor de instalação**, que pode ficar perto do relógio com a janela fechada (Configurações).
+- **Relatório** da remoção em HTML ou CSV.
+- **Português e inglês** (Configurações > Idioma).
+
 ## Segurança
 - **Modo simulação** ligado por padrão: o programa mostra o que seria removido, sem alterar nada.
 - Cada item recebe um nível de risco: **Seguro**, **Atenção**, **Perigoso** ou **Bloqueado**.
@@ -34,6 +46,11 @@ Sem `--apply`, a remoção pela linha de comando é só uma simulação. Ela rem
   - o manifesto é gravado **antes e depois de cada item** (journal). Se o PC desligar no meio, a sessão é conferida ao reabrir e tudo o que saiu do lugar continua restaurável;
   - serviços restaurados são recriados na hora, sem reiniciar (quando a conta do serviço permite).
 - Arquivos de launchers (ex.: `LauncherInstalled.dat` da Epic), manifestos e configurações são gravados de forma atômica, com cópia `.bak`.
+- Dá para restaurar só alguns itens de uma remoção e juntar com o que já existe no lugar original.
+- Nada sai da quarentena sozinho: vencido o prazo, o programa pergunta. Remoções com saves têm um prazo próprio, maior.
+- **Ponto de restauração do Windows** opcional antes de remover (precisa da Proteção do Sistema ligada).
+- Se o programa estiver aberto, ele avisa e se oferece para fechar antes de remover.
+- **Atualização**: só com a internet ligada, e o instalador baixado só é aberto se bater com o SHA-256 informado pelo GitHub.
 - Backup opcional em `.zip` do programa inteiro e/ou dos saves.
 - **Monitor de instalação**: percebe na hora quando um instalador abre e tira uma foto do sistema antes e depois. O rastro é a evidência mais forte na hora de remover. O que outros programas criarem durante a instalação também entra no rastro, então os itens continuam passando pela revisão.
 - **Internet** desligada até você aceitar. Só o nome do programa é enviado. A lista de saves de jogos (Ludusavi) é baixada de um commit fixo e conferida por SHA-256.
@@ -64,6 +81,7 @@ powershell -File tools/build-installer.ps1                                     #
 - Testes marcados `[Trait("Category", "Integration")]` dependem do Windows de uma máquina específica e ficam fora da CI.
 - A CI (`.github/workflows/build.yml`) compila com avisos tratados como erro, roda os testes e publica o instalador como artefato.
 - Para atualizar a lista do Ludusavi: escolha um commit com algumas semanas de idade, baixe `data/manifest.yaml` desse commit e atualize `ManifestCommit` e `ManifestSha256` em `LudusaviSource.cs`.
+- Textos: o português fica no código, dentro de `L.T("…")` ou `L.F($"…")` (no XAML, `{c:T '…'}`), e serve de chave para o inglês em `src/DeepUninstaller.Core/Lang/en.json`. Os testes acusam texto sem tradução.
 - Para builds de teste sem o pedido de administrador: `-p:NoAdminManifest=true`.
 
 ## Assinatura

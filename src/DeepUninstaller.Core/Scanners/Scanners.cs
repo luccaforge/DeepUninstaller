@@ -31,7 +31,7 @@ internal static class F
 /// <summary>Pastas de instalação e sobras em AppData, ProgramData, Documentos, Program Files etc.</summary>
 public sealed class FileSystemScanner : IScanner
 {
-    public string Name => "Arquivos e pastas";
+    public string Name => L.T("Arquivos e pastas");
 
     private static readonly HashSet<string> NoDescend = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -66,7 +66,7 @@ public sealed class FileSystemScanner : IScanner
     {
         var results = new List<Finding>();
         foreach (var d in ev.InstallDirs.Where(Directory.Exists))
-            results.Add(F.Dir(d, FindingCategory.InstallFolder, 100, "Pasta de instalação do programa"));
+            results.Add(F.Dir(d, FindingCategory.InstallFolder, 100, L.T("Pasta de instalação do programa")));
 
         foreach (var root in Roots().Where(r => Directory.Exists(r.Path)).DistinctBy(r => r.Path.ToLowerInvariant()))
         {
@@ -97,7 +97,7 @@ public sealed class FileSystemScanner : IScanner
                 if (isPub && matched > 0 && PathUtil.EntryCount(d1) == matched)
                 {
                     // Nunca mais "certa" do que o conteúdo menos certo dela.
-                    var f = F.Dir(d1, cat, Math.Min(minChild, ev.PublisherHasOtherApps ? 60 : 80), "Pasta do fabricante que ficaria vazia");
+                    var f = F.Dir(d1, cat, Math.Min(minChild, ev.PublisherHasOtherApps ? 60 : 80), L.T("Pasta do fabricante que ficaria vazia"));
                     f.IsPublisherFolder = true;
                     results.Add(f);
                 }
@@ -117,7 +117,7 @@ public sealed class FileSystemScanner : IScanner
 /// <summary>Registro: chaves com o nome do programa, App Paths, Run, MUICache, COM, Firewall, MSI etc.</summary>
 public sealed class RegistryScanner : IScanner
 {
-    public string Name => "Registro";
+    public string Name => L.T("Registro");
 
     public IEnumerable<Finding> Scan(Evidence ev, CancellationToken ct)
     {
@@ -126,7 +126,7 @@ public sealed class RegistryScanner : IScanner
 
         // Entrada de desinstalação do próprio programa
         if (app.UninstallKeyPath != null && RegUtil.Exists(app.UninstallKeyPath))
-            r.Add(F.Key(app.UninstallKeyPath, 100, "Entrada de desinstalação do programa"));
+            r.Add(F.Key(app.UninstallKeyPath, 100, L.T("Entrada de desinstalação do programa")));
 
         // Outras entradas de desinstalação apontando para a pasta do programa
         foreach (var root in UninstallRoots.All)
@@ -138,8 +138,8 @@ public sealed class RegistryScanner : IScanner
                 var loc = PathUtil.Normalize(RegUtil.GetString(k, "InstallLocation"));
                 if (loc != null && ev.InstallDirs.Any(d => PathUtil.IsUnderOrEqual(loc, d)))
                 {
-                    var f = F.Key(p, 90, "Outra entrada de desinstalação dentro da pasta do programa");
-                    f.CautionNote = $"Pertence a “{RegUtil.GetString(k, "DisplayName") ?? sub}”, instalado dentro da mesma pasta";
+                    var f = F.Key(p, 90, L.T("Outra entrada de desinstalação dentro da pasta do programa"));
+                    f.CautionNote = L.F($"Pertence a “{RegUtil.GetString(k, "DisplayName") ?? sub}”, instalado dentro da mesma pasta");
                     r.Add(f);
                 }
             }
@@ -170,7 +170,7 @@ public sealed class RegistryScanner : IScanner
                     using var pk = RegUtil.Open(p1);
                     if ((pk?.ValueCount ?? 1) == 0)
                     {
-                        var f = F.Key(p1, Math.Min(minChild, ev.PublisherHasOtherApps ? 60 : 80), "Chave do fabricante que ficaria vazia");
+                        var f = F.Key(p1, Math.Min(minChild, ev.PublisherHasOtherApps ? 60 : 80), L.T("Chave do fabricante que ficaria vazia"));
                         f.IsPublisherFolder = true;
                         r.Add(f);
                     }
@@ -178,7 +178,10 @@ public sealed class RegistryScanner : IScanner
             }
         }
 
-        if (ev.InstallDirs.Count > 0) ScanReferences(ev, r, ct);
+        // Programa solto sem pasta própria (só um .exe): o arquivo dele (ExtraFiles) também aparece na inicialização, no firewall e no MUICache.
+        if (ev.InstallDirs.Count > 0 || ev.ExtraFiles.Count > 0) ScanReferences(ev, r, ct);
+        ScanStartupApproved(ev, r);
+        ScanPath(ev, r);
         ScanMsi(ev, r);
         return r;
     }
@@ -192,7 +195,7 @@ public sealed class RegistryScanner : IScanner
                 var p = RegUtil.Combine(root, sub);
                 using var k = RegUtil.Open(p);
                 if (ev.References(RegUtil.GetString(k, null)) || ev.References(RegUtil.GetString(k, "Path")))
-                    r.Add(F.Key(p, 95, "Atalho de execução (App Paths) para o programa"));
+                    r.Add(F.Key(p, 95, L.T("Atalho de execução (App Paths) para o programa")));
             }
 
         var valueRoots = ValueRoots;
@@ -208,44 +211,136 @@ public sealed class RegistryScanner : IScanner
                 string? data = null;
                 try { data = k.GetValue(n, null, RegistryValueOptions.DoNotExpandEnvironmentNames)?.ToString(); } catch (Exception swallowed) { Log.Swallowed(swallowed); }
                 bool hit = byName ? ev.References(n) : ev.References(data);
-                if (!hit && key.EndsWith("StartupApproved\\Run")) hit = r.Any(x => x.ValueName == n);
                 if (!hit && !byName && key.Contains("Run", StringComparison.Ordinal))
                 {
                     // Run com o nome do app no nome do valor
                     var nn = TextNorm.Compact(n);
-                    if (ev.NameTokens.Contains(nn) || ev.FolderTokens.Contains(nn)) { r.Add(F.Value(key, n, 70, label + " com o nome do programa")); continue; }
+                    if (ev.NameTokens.Contains(nn) || ev.FolderTokens.Contains(nn)) { r.Add(F.Value(key, n, 70, label + L.T(" com o nome do programa"))); continue; }
                 }
                 if (!hit) continue;
                 var f = F.Value(key, n, 95, label);
                 if (key.Contains("SharedDLLs") && k.GetValue(n) is int count && count > 1)
-                    f.CautionNote = $"DLL compartilhada: o Windows registra {count} programas usando este arquivo";
+                    f.CautionNote = L.F($"DLL compartilhada: o Windows registra {count} programas usando este arquivo");
                 r.Add(f);
             }
         }
         ScanClasses(ev, r, ct);
+        ScanContextMenus(ev, r, ct);
     }
+
+    private const string ApprovedRoot = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved";
+
+    /// <summary>
+    /// Estado "habilitado/desabilitado" da inicialização (o que o Gerenciador de Tarefas mostra), do usuário e de TODOS os usuários.
+    /// O valor guarda só o nome da entrada: casa pelo item de inicialização correspondente ou, se ele já sumiu, pelo nome do programa.
+    /// </summary>
+    private static void ScanStartupApproved(Evidence ev, List<Finding> r)
+    {
+        var sources = Processes.ProcessBlocker.ReadStartupSources();
+        foreach (var hive in new[] { "HKCU", "HKLM" })
+            foreach (var sub in new[] { "Run", "Run32", "StartupFolder" })
+            {
+                var key = $@"{hive}\{ApprovedRoot}\{sub}";
+                using var k = RegUtil.Open(key);
+                if (k is null) continue;
+                string[] names;
+                try { names = k.GetValueNames(); } catch { continue; }
+                foreach (var n in names)
+                {
+                    var src = sources.FirstOrDefault(s => s.ApprovedKey.Equals(key, StringComparison.OrdinalIgnoreCase) && s.Name.Equals(n, StringComparison.OrdinalIgnoreCase));
+                    if (src != null)
+                    {
+                        if (ev.References(src.Exe)) r.Add(F.Value(key, n, 95, L.T("Estado de inicialização (Gerenciador de Tarefas)")));
+                        continue;   // a entrada é de outro programa, mesmo que o nome pareça
+                    }
+                    var nn = TextNorm.Compact(sub == "StartupFolder" ? Path.GetFileNameWithoutExtension(n) : n);
+                    if (nn.Length >= 4 && (ev.NameTokens.Contains(nn) || ev.FolderTokens.Contains(nn)))
+                        r.Add(F.Value(key, n, 85, L.T("Estado de inicialização que sobrou, com o nome do programa")));
+                }
+            }
+    }
+
+    /// <summary>Pastas do programa que ficaram na variável PATH (do sistema e do usuário).</summary>
+    private static void ScanPath(Evidence ev, List<Finding> r)
+    {
+        if (ev.InstallDirs.Count == 0) return;
+        foreach (var (key, label) in new[] { (PathVariable.MachineKey, L.T("do sistema")), (PathVariable.UserKey, L.T("do usuário")) })
+            foreach (var entry in PathVariable.Entries(key).Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                var dir = PathUtil.Normalize(entry);
+                if (dir != null && ev.IsUnderInstallDir(dir))
+                    r.Add(F.Make(FindingKind.PathEntry, key, entry, FindingCategory.Registry, 95, L.F($"Pasta do programa na variável PATH {label}")));
+            }
+    }
+
+    private static readonly string[] ShellHosts = { "*", "AllFilesystemObjects", "Directory", @"Directory\Background", "DesktopBackground", "Drive", "Folder", "lnkfile", "exefile" };
+    private static readonly string[] ShellExKinds = { "ContextMenuHandlers", "PropertySheetHandlers", "DragDropHandlers", "CopyHookHandlers" };
+
+    /// <summary>Itens que o programa pôs no menu do botão direito: comandos (shell) e extensões (shellex).</summary>
+    private static void ScanContextMenus(Evidence ev, List<Finding> r, CancellationToken ct)
+    {
+        foreach (var classes in new[] { @"HKLM\SOFTWARE\Classes", @"HKCU\Software\Classes" })
+        {
+            ct.ThrowIfCancellationRequested();
+            var hosts = ShellHosts.Concat(RegUtil.SubKeys(classes + @"\SystemFileAssociations").Select(x => @"SystemFileAssociations\" + x))
+                .Concat(RegUtil.SubKeys(classes).Where(x => x.StartsWith('.')));
+            foreach (var host in hosts)
+            {
+                var shell = $@"{classes}\{host}\shell";
+                foreach (var verb in RegUtil.SubKeys(shell))
+                {
+                    var p = $@"{shell}\{verb}";
+                    if (ev.References(RegUtil.GetString(p + @"\command", null)) || ev.References(RegUtil.GetString(p, "Icon")))
+                        r.Add(F.Key(p, 95, L.T("Item do menu de contexto (botão direito)")));
+                }
+                foreach (var kind in ShellExKinds)
+                {
+                    var root = $@"{classes}\{host}\shellex\{kind}";
+                    foreach (var h in RegUtil.SubKeys(root))
+                    {
+                        // O CLSID está no valor padrão ou é o próprio nome da subchave.
+                        var clsid = RegUtil.GetString($@"{root}\{h}", null);
+                        if (string.IsNullOrWhiteSpace(clsid) || !clsid.StartsWith('{')) clsid = h;
+                        if (!clsid.StartsWith('{') || !ClsidBelongs(ev, clsid)) continue;
+                        r.Add(F.Key($@"{root}\{h}", 95, L.T("Extensão do menu de contexto (botão direito)")));
+                    }
+                }
+            }
+        }
+        // Lista de extensões do Explorer aprovadas: o nome do valor é o CLSID.
+        const string approved = @"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Shell Extensions\Approved";
+        using var ak = RegUtil.Open(approved);
+        if (ak is null) return;
+        var mine = r.Where(f => f.Kind == FindingKind.RegistryKey && f.Path.Contains(@"\CLSID\{", StringComparison.OrdinalIgnoreCase))
+            .Select(f => PathUtil.Leaf(f.Path)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var n in ak.GetValueNames().Where(mine.Contains))
+            r.Add(F.Value(approved, n, 95, L.T("Extensão do Explorer registrada pelo programa")));
+    }
+
+    private static bool ClsidBelongs(Evidence ev, string clsid) =>
+        new[] { @"HKLM\SOFTWARE\Classes", @"HKCU\Software\Classes", @"HKLM\SOFTWARE\WOW6432Node\Classes" }.Any(c =>
+            ev.References(RegUtil.GetString($@"{c}\CLSID\{clsid}\InprocServer32", null)) || ev.References(RegUtil.GetString($@"{c}\CLSID\{clsid}\LocalServer32", null)));
 
     /// <summary>Valores que apontam para a pasta de um programa (Run, MUICache, compatibilidade, firewall, Installer\Folders, SharedDLLs).
     /// byName = o caminho está no NOME do valor; senão, nos dados.</summary>
     public static readonly (string key, bool byName, string label)[] ValueRoots =
         {
-            (@"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", false, "Inicialização automática"),
-            (@"HKCU\Software\Microsoft\Windows\CurrentVersion\RunOnce", false, "Inicialização automática"),
-            (@"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Run", false, "Inicialização automática"),
-            (@"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce", false, "Inicialização automática"),
-            (@"HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run", false, "Inicialização automática"),
-            (@"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run", true, "Estado de inicialização"),
-            (@"HKCU\Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\MuiCache", true, "Cache de nomes do Explorer (MUICache)"),
-            (@"HKCU\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Compatibility Assistant\Store", true, "Histórico de compatibilidade"),
-            (@"HKCU\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers", true, "Modo de compatibilidade"),
-            (@"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers", true, "Modo de compatibilidade"),
-            (@"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\Folders", true, "Pasta registrada pelo Windows Installer"),
-            (@"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\SharedDLLs", true, "DLL compartilhada registrada"),
-            (@"HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\SharedDLLs", true, "DLL compartilhada registrada"),
-            (@"HKLM\SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\FirewallRules", false, "Regra do Firewall do Windows"),
-            (@"HKCU\Software\Microsoft\DirectInput", true, "Cache do DirectInput"),
-            (@"HKCU\Software\Microsoft\Direct3D\Shims\MaximizedWindowedMode", true, "Ajuste do Direct3D"),
-            (@"HKCU\Software\Microsoft\DirectX\UserGpuPreferences", true, "Preferência de GPU do Windows"),
+            (@"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", false, L.T("Inicialização automática")),
+            (@"HKCU\Software\Microsoft\Windows\CurrentVersion\RunOnce", false, L.T("Inicialização automática")),
+            (@"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Run", false, L.T("Inicialização automática")),
+            (@"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce", false, L.T("Inicialização automática")),
+            (@"HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run", false, L.T("Inicialização automática")),
+            (@"HKCU\Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\MuiCache", true, L.T("Cache de nomes do Explorer (MUICache)")),
+            (@"HKCU\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Compatibility Assistant\Store", true, L.T("Histórico de compatibilidade")),
+            (@"HKCU\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers", true, L.T("Modo de compatibilidade")),
+            (@"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers", true, L.T("Modo de compatibilidade")),
+            (@"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\Folders", true, L.T("Pasta registrada pelo Windows Installer")),
+            (@"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\SharedDLLs", true, L.T("DLL compartilhada registrada")),
+            (@"HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\SharedDLLs", true, L.T("DLL compartilhada registrada")),
+            (@"HKLM\SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\FirewallRules", false, L.T("Regra do Firewall do Windows")),
+            (@"HKCU\Software\Microsoft\DirectInput", true, L.T("Cache do DirectInput")),
+            (@"HKCU\Software\Microsoft\Direct3D\Shims\MaximizedWindowedMode", true, L.T("Ajuste do Direct3D")),
+            (@"HKCU\Software\Microsoft\DirectX\UserGpuPreferences", true, L.T("Preferência de GPU do Windows")),
         };
 
     private static void ScanClasses(Evidence ev, List<Finding> r, CancellationToken ct)
@@ -258,7 +353,7 @@ public sealed class RegistryScanner : IScanner
             {
                 var p = $@"{classes}\CLSID\{clsid}";
                 if (ev.References(RegUtil.GetString(p + @"\InprocServer32", null)) || ev.References(RegUtil.GetString(p + @"\LocalServer32", null)))
-                    r.Add(F.Key(p, 95, "Componente COM registrado pelo programa"));
+                    r.Add(F.Key(p, 95, L.T("Componente COM registrado pelo programa")));
             }
             foreach (var tl in RegUtil.SubKeys(classes + @"\TypeLib"))
             {
@@ -271,20 +366,22 @@ public sealed class RegistryScanner : IScanner
                             if (ev.References(RegUtil.GetString($@"{p}\{ver}\{lcid}\{plat}", null))) hit = true;
                     if (hit) break;
                 }
-                if (hit) r.Add(F.Key(p, 90, "Biblioteca de tipos (TypeLib) do programa"));
+                if (hit) r.Add(F.Key(p, 90, L.T("Biblioteca de tipos (TypeLib) do programa")));
             }
             foreach (var prog in RegUtil.SubKeys(classes))
             {
+                // "*", "Directory", "exefile"...: são do Windows. Neles só saem os itens que o programa acrescentou (ScanContextMenus).
+                if (ShellHosts.Contains(prog, StringComparer.OrdinalIgnoreCase)) continue;
                 if (prog.StartsWith('.') || prog is "CLSID" or "TypeLib" or "Interface" or "AppID" or "Installer" or "WOW6432Node" or "Local Settings") continue;
                 var p = $@"{classes}\{prog}";
                 if (ev.References(RegUtil.GetString(p + @"\shell\open\command", null)) || ev.References(RegUtil.GetString(p + @"\DefaultIcon", null)))
-                    r.Add(F.Key(p, 90, "Tipo de arquivo/protocolo associado ao programa"));
+                    r.Add(F.Key(p, 90, L.T("Tipo de arquivo/protocolo associado ao programa")));
             }
             foreach (var exe in RegUtil.SubKeys(classes + @"\Applications"))
             {
                 var p = $@"{classes}\Applications\{exe}";
                 if (ev.References(RegUtil.GetString(p + @"\shell\open\command", null)))
-                    r.Add(F.Key(p, 90, "Registro em “Abrir com”"));
+                    r.Add(F.Key(p, 90, L.T("Registro em “Abrir com”")));
             }
         }
     }
@@ -303,8 +400,8 @@ public sealed class RegistryScanner : IScanner
         })
         {
             if (!RegUtil.Exists(p)) continue;
-            var f = F.Key(p, 95, "Registro do Windows Installer (MSI) para este produto");
-            f.CautionNote = "Só remova se o desinstalador oficial falhou — senão o próprio MSI apaga isto";
+            var f = F.Key(p, 95, L.T("Registro do Windows Installer (MSI) para este produto"));
+            f.CautionNote = L.T("Só remova se o desinstalador oficial falhou — senão o próprio MSI apaga isto");
             r.Add(f);
         }
     }
@@ -313,7 +410,7 @@ public sealed class RegistryScanner : IScanner
 /// <summary>Serviços e drivers cujo executável fica na pasta do programa.</summary>
 public sealed class ServiceScanner : IScanner
 {
-    public string Name => "Serviços";
+    public string Name => L.T("Serviços");
 
     public IEnumerable<Finding> Scan(Evidence ev, CancellationToken ct)
     {
@@ -328,9 +425,9 @@ public sealed class ServiceScanner : IScanner
             bool byName = !byPath && (ev.NameTokens.Contains(nameTok) || ev.FolderTokens.Contains(nameTok)) && nameTok.Length >= 5;
             if (!byPath && !byName) continue;
             var f = F.Make(FindingKind.Service, svc, null, FindingCategory.Services, byPath ? 95 : 60,
-                $"{(byPath ? "Serviço instalado pelo programa" : "Serviço com o nome do programa")}: {display} ({image})");
+                $"{(byPath ? L.T("Serviço instalado pelo programa") : L.T("Serviço com o nome do programa"))}: {display} ({image})");
             if (k?.GetValue("Type") is int type && (type & 0x3) != 0)
-                f.CautionNote = "É um driver — remover pode exigir reinicialização";
+                f.CautionNote = L.T("É um driver — remover pode exigir reinicialização");
             yield return f;
         }
     }
@@ -339,7 +436,7 @@ public sealed class ServiceScanner : IScanner
 /// <summary>Tarefas agendadas que executam algo da pasta do programa.</summary>
 public sealed class TaskScanner : IScanner
 {
-    public string Name => "Tarefas agendadas";
+    public string Name => L.T("Tarefas agendadas");
 
     public IEnumerable<Finding> Scan(Evidence ev, CancellationToken ct)
     {
@@ -358,7 +455,7 @@ public sealed class TaskScanner : IScanner
             bool byName = !byPath && ev.NameTokens.Concat(ev.FolderTokens).Any(t => t.Length >= 5 && tok.Contains(t));
             if (byPath || byName)
                 yield return F.Make(FindingKind.ScheduledTask, name, null, FindingCategory.Tasks, byPath ? 95 : 55,
-                    byPath ? "Tarefa agendada que executa o programa" : "Tarefa agendada com o nome do programa");
+                    byPath ? L.T("Tarefa agendada que executa o programa") : L.T("Tarefa agendada com o nome do programa"));
         }
     }
 }
@@ -366,7 +463,7 @@ public sealed class TaskScanner : IScanner
 /// <summary>Atalhos (.lnk/.url) na Área de Trabalho, Menu Iniciar e barra de tarefas.</summary>
 public sealed partial class ShortcutScanner : IScanner
 {
-    public string Name => "Atalhos";
+    public string Name => L.T("Atalhos");
 
     public IEnumerable<Finding> Scan(Evidence ev, CancellationToken ct)
     {
@@ -396,12 +493,12 @@ public sealed partial class ShortcutScanner : IScanner
                 var tok = TextNorm.Compact(Path.GetFileNameWithoutExtension(file));
                 var isWebLink = file.EndsWith(".url", StringComparison.OrdinalIgnoreCase) && target != null
                                 && System.Text.RegularExpressions.Regex.IsMatch(target, @"URL=https?://", RegexOptions.IgnoreCase);
-                if (ev.References(target)) results.Add(F.File(file, FindingCategory.Shortcuts, 95, "Atalho que abre o programa"));
-                else if (steamRx != null && target != null && steamRx.IsMatch(target)) results.Add(F.File(file, FindingCategory.Shortcuts, 95, "Atalho da Steam para este jogo"));
+                if (ev.References(target)) results.Add(F.File(file, FindingCategory.Shortcuts, 95, L.T("Atalho que abre o programa")));
+                else if (steamRx != null && target != null && steamRx.IsMatch(target)) results.Add(F.File(file, FindingCategory.Shortcuts, 95, L.T("Atalho da Steam para este jogo")));
                 else if (ev.App.Source == AppSource.Epic && target != null && target.Contains($"/apps/{ev.App.StoreId}?", StringComparison.OrdinalIgnoreCase))
-                    results.Add(F.File(file, FindingCategory.Shortcuts, 95, "Atalho da Epic para este jogo"));
+                    results.Add(F.File(file, FindingCategory.Shortcuts, 95, L.T("Atalho da Epic para este jogo")));
                 else if (!isWebLink && (ev.NameTokens.Contains(tok) || ev.FolderTokens.Contains(tok)))
-                    results.Add(F.File(file, FindingCategory.Shortcuts, 70, "Atalho com o nome do programa"));
+                    results.Add(F.File(file, FindingCategory.Shortcuts, 70, L.T("Atalho com o nome do programa")));
             }
         }
         return results;
@@ -411,7 +508,7 @@ public sealed partial class ShortcutScanner : IScanner
 /// <summary>Conteúdo que as lojas guardam fora da pasta do jogo: Workshop, shader cache, userdata, manifests.</summary>
 public sealed class StoreExtrasScanner : IScanner
 {
-    public string Name => "Conteúdo da loja";
+    public string Name => L.T("Conteúdo da loja");
 
     public IEnumerable<Finding> Scan(Evidence ev, CancellationToken ct)
     {
@@ -423,9 +520,10 @@ public sealed class StoreExtrasScanner : IScanner
             case AppSource.Epic: Epic(app, r); break;
             case AppSource.Gog when app.StoreId != null:
                 var gk = $@"HKLM\SOFTWARE\WOW6432Node\GOG.com\Games\{app.StoreId}";
-                if (RegUtil.Exists(gk)) r.Add(F.Key(gk, 100, "Registro do jogo na GOG"));
+                if (RegUtil.Exists(gk)) r.Add(F.Key(gk, 100, L.T("Registro do jogo na GOG")));
                 break;
             case AppSource.Ubisoft when app.StoreId != null: Ubisoft(app.StoreId, r); break;
+            case AppSource.Loja or AppSource.Xbox when app.StoreId != null: Packaged(app, r); break;
         }
         return r;
     }
@@ -442,18 +540,18 @@ public sealed class StoreExtrasScanner : IScanner
                 if (!System.IO.File.Exists(p)) return;
                 var f = F.File(p, c, 100, why); f.CautionNote = caution; r.Add(f);
             }
-            D($@"workshop\content\{id}", FindingCategory.StoreContent, "Itens da Oficina (Workshop) / mods baixados");
-            D($@"workshop\downloads\{id}", FindingCategory.StoreContent, "Downloads pendentes da Oficina");
-            D($@"workshop\temp\{id}", FindingCategory.StoreContent, "Temporários da Oficina");
-            Fi($@"workshop\appworkshop_{id}.acf", FindingCategory.StoreContent, "Índice da Oficina deste jogo");
-            D($@"shadercache\{id}", FindingCategory.StoreContent, "Cache de shaders");
-            D($@"compatdata\{id}", FindingCategory.StoreContent, "Dados de compatibilidade (Proton)");
-            D($@"downloading\{id}", FindingCategory.StoreContent, "Download/atualização incompleta");
-            D($@"temp\{id}", FindingCategory.StoreContent, "Temporários da Steam");
+            D($@"workshop\content\{id}", FindingCategory.StoreContent, L.T("Itens da Oficina (Workshop) / mods baixados"));
+            D($@"workshop\downloads\{id}", FindingCategory.StoreContent, L.T("Downloads pendentes da Oficina"));
+            D($@"workshop\temp\{id}", FindingCategory.StoreContent, L.T("Temporários da Oficina"));
+            Fi($@"workshop\appworkshop_{id}.acf", FindingCategory.StoreContent, L.T("Índice da Oficina deste jogo"));
+            D($@"shadercache\{id}", FindingCategory.StoreContent, L.T("Cache de shaders"));
+            D($@"compatdata\{id}", FindingCategory.StoreContent, L.T("Dados de compatibilidade (Proton)"));
+            D($@"downloading\{id}", FindingCategory.StoreContent, L.T("Download/atualização incompleta"));
+            D($@"temp\{id}", FindingCategory.StoreContent, L.T("Temporários da Steam"));
             foreach (var patch in PathUtil.Files(Path.Combine(sa, "downloading"), $"state_{id}_*"))
-                r.Add(F.File(patch, FindingCategory.StoreContent, 100, "Estado de atualização incompleta"));
-            Fi($"appmanifest_{id}.acf", FindingCategory.StoreContent, "Manifesto do jogo na Steam",
-                "Feche a Steam antes; normalmente a própria Steam apaga este arquivo ao desinstalar");
+                r.Add(F.File(patch, FindingCategory.StoreContent, 100, L.T("Estado de atualização incompleta")));
+            Fi($"appmanifest_{id}.acf", FindingCategory.StoreContent, L.T("Manifesto do jogo na Steam"),
+                L.T("Feche a Steam antes; normalmente a própria Steam apaga este arquivo ao desinstalar"));
         }
 
         var root = SteamLocator.SteamRoot();
@@ -461,22 +559,39 @@ public sealed class StoreExtrasScanner : IScanner
         foreach (var user in PathUtil.Dirs(Path.Combine(root, "userdata")))
         {
             var p = Path.Combine(user, id);
-            if (Directory.Exists(p)) r.Add(F.Dir(p, FindingCategory.Saves, 100, $"Saves na nuvem e configurações locais da Steam (usuário {PathUtil.Leaf(user)})"));
+            if (Directory.Exists(p)) r.Add(F.Dir(p, FindingCategory.Saves, 100, L.F($"Saves na nuvem e configurações locais da Steam (usuário {PathUtil.Leaf(user)})")));
         }
         var stats = Path.Combine(root, "appcache", "stats");
         foreach (var f in PathUtil.Files(stats, $"UserGameStats_*_{id}.bin").Concat(PathUtil.Files(stats, $"UserGameStatsSchema_{id}.bin")))
-            r.Add(F.File(f, FindingCategory.StoreContent, 100, "Estatísticas/conquistas em cache"));
+            r.Add(F.File(f, FindingCategory.StoreContent, 100, L.T("Estatísticas/conquistas em cache")));
 
         var key = $@"HKCU\Software\Valve\Steam\Apps\{id}";
-        if (RegUtil.Exists(key)) r.Add(F.Key(key, 95, "Registro do jogo na Steam"));
+        if (RegUtil.Exists(key)) r.Add(F.Key(key, 95, L.T("Registro do jogo na Steam")));
+    }
+
+    /// <summary>App da Microsoft Store / jogo do Xbox: dados em Local\Packages\Família e a pasta XboxGames, se o Windows deixou para trás.</summary>
+    private static void Packaged(InstalledApp app, List<Finding> r)
+    {
+        var data = Path.Combine(KnownDirs.Local, "Packages", app.StoreId!);
+        if (Directory.Exists(data))
+            r.Add(F.Dir(data, app.IsGame ? FindingCategory.Saves : FindingCategory.UserData, 100, L.T("Dados do app da Microsoft Store")));
+        var bg = $@"HKCU\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications\{app.StoreId}";
+        if (RegUtil.Exists(bg)) r.Add(F.Key(bg, 100, L.T("Permissão de segundo plano do app")));
+        // X:\XboxGames\Nome\Content -> a pasta do jogo é a "Nome".
+        if (app.InstallLocation is { } loc && loc.Contains(@"\XboxGames\", StringComparison.OrdinalIgnoreCase))
+        {
+            var game = PathUtil.Leaf(loc).Equals("Content", StringComparison.OrdinalIgnoreCase) ? Path.GetDirectoryName(loc) : loc;
+            if (game != null && Directory.Exists(game) && !PathUtil.Leaf(game).Equals("XboxGames", StringComparison.OrdinalIgnoreCase))
+                r.Add(F.Dir(game, FindingCategory.InstallFolder, 100, L.T("Pasta do jogo do Xbox")));
+        }
     }
 
     private static void Epic(InstalledApp app, List<Finding> r)
     {
         if (app.ManifestPath != null && System.IO.File.Exists(app.ManifestPath))
         {
-            var f = F.File(app.ManifestPath, FindingCategory.StoreContent, 100, "Manifesto do jogo na Epic");
-            f.CautionNote = "Feche o Epic Games Launcher antes de remover";
+            var f = F.File(app.ManifestPath, FindingCategory.StoreContent, 100, L.T("Manifesto do jogo na Epic"));
+            f.CautionNote = L.T("Feche o Epic Games Launcher antes de remover");
             r.Add(f);
         }
         var dat = EpicInventory.LauncherInstalledDat;
@@ -486,7 +601,7 @@ public sealed class StoreExtrasScanner : IScanner
             {
                 var text = System.IO.File.ReadAllText(dat);
                 if (text.Contains($"\"{app.StoreId}\"", StringComparison.OrdinalIgnoreCase))
-                    r.Add(F.Make(FindingKind.LauncherEntry, dat, app.StoreId, FindingCategory.StoreContent, 100, "Registro do jogo na lista de instalados da Epic"));
+                    r.Add(F.Make(FindingKind.LauncherEntry, dat, app.StoreId, FindingCategory.StoreContent, 100, L.T("Registro do jogo na lista de instalados da Epic")));
             }
             catch (Exception swallowed) { Log.Swallowed(swallowed); }
         }
@@ -495,13 +610,13 @@ public sealed class StoreExtrasScanner : IScanner
     private static void Ubisoft(string id, List<Finding> r)
     {
         var key = $@"HKLM\SOFTWARE\WOW6432Node\Ubisoft\Launcher\Installs\{id}";
-        if (RegUtil.Exists(key)) r.Add(F.Key(key, 100, "Registro do jogo no Ubisoft Connect"));
+        if (RegUtil.Exists(key)) r.Add(F.Key(key, 100, L.T("Registro do jogo no Ubisoft Connect")));
         var ubi = PathUtil.Normalize(RegUtil.GetString(@"HKLM\SOFTWARE\WOW6432Node\Ubisoft\Launcher", "InstallDir"));
         if (ubi is null) return;
         foreach (var user in PathUtil.Dirs(Path.Combine(ubi, "savegames")))
         {
             var p = Path.Combine(user, id);
-            if (Directory.Exists(p)) r.Add(F.Dir(p, FindingCategory.Saves, 100, "Saves do Ubisoft Connect"));
+            if (Directory.Exists(p)) r.Add(F.Dir(p, FindingCategory.Saves, 100, L.T("Saves do Ubisoft Connect")));
         }
     }
 }
@@ -509,7 +624,7 @@ public sealed class StoreExtrasScanner : IScanner
 /// <summary>Itens criados durante uma instalação monitorada.</summary>
 public sealed class TraceScanner : IScanner
 {
-    public string Name => "Rastro de instalação";
+    public string Name => L.T("Rastro de instalação");
 
     public IEnumerable<Finding> Scan(Evidence ev, CancellationToken ct)
     {
@@ -536,7 +651,7 @@ public sealed class TraceScanner : IScanner
                 _ when item.Path.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) => FindingCategory.Shortcuts,
                 _ => FindingCategory.UserData
             };
-            yield return F.Make(item.Kind, item.Path, item.ValueName, cat, 100, $"Criado durante a instalação monitorada (“{ev.Trace.Name}”)");
+            yield return F.Make(item.Kind, item.Path, item.ValueName, cat, 100, L.F($"Criado durante a instalação monitorada (“{ev.Trace.Name}”)"));
         }
     }
 
@@ -553,7 +668,7 @@ public sealed class TraceScanner : IScanner
 /// </summary>
 public sealed class HostedComponentScanner : IScanner
 {
-    public string Name => "Arquivos do componente";
+    public string Name => L.T("Arquivos do componente");
 
     public IEnumerable<Finding> Scan(Evidence ev, CancellationToken ct)
     {
@@ -577,14 +692,14 @@ public sealed class HostedComponentScanner : IScanner
                 {
                     visited++;
                     var n = TextNorm.Compact(PathUtil.Leaf(d));
-                    if (tokens.Any(n.Contains)) { results.Add(Comp(F.Dir(d, FindingCategory.InstallFolder, 90, $"Pasta do componente dentro de “{host}”"))); continue; }
+                    if (tokens.Any(n.Contains)) { results.Add(Comp(F.Dir(d, FindingCategory.InstallFolder, 90, L.F($"Pasta do componente dentro de “{host}”")))); continue; }
                     if (depth < 5) stack.Push((d, depth + 1));
                 }
                 foreach (var file in PathUtil.Files(p))
                 {
                     visited++;
                     var n = TextNorm.Compact(Path.GetFileNameWithoutExtension(file));
-                    if (tokens.Any(n.Contains)) results.Add(Comp(F.File(file, FindingCategory.InstallFolder, 90, $"Arquivo do componente dentro de “{host}”")));
+                    if (tokens.Any(n.Contains)) results.Add(Comp(F.File(file, FindingCategory.InstallFolder, 90, L.F($"Arquivo do componente dentro de “{host}”"))));
                 }
             }
         }
@@ -597,7 +712,7 @@ public sealed class HostedComponentScanner : IScanner
 /// <summary>Caches do Windows ligados aos executáveis do programa: Prefetch, dumps de erro, relatórios do WER.</summary>
 public sealed class CacheScanner : IScanner
 {
-    public string Name => "Caches do Windows";
+    public string Name => L.T("Caches do Windows");
 
     public IEnumerable<Finding> Scan(Evidence ev, CancellationToken ct)
     {
@@ -613,7 +728,7 @@ public sealed class CacheScanner : IScanner
             if (dash <= 0) continue;
             var exe = name[..dash];
             if (exes.Any(e => e.Equals(exe, StringComparison.OrdinalIgnoreCase) || (exe.Length == 29 && e.StartsWith(exe, StringComparison.OrdinalIgnoreCase))))
-                results.Add(F.File(pf, FindingCategory.Caches, 90, "Cache de inicialização do Windows (Prefetch) — recriado sozinho se necessário"));
+                results.Add(F.File(pf, FindingCategory.Caches, 90, L.T("Cache de inicialização do Windows (Prefetch) — recriado sozinho se necessário")));
         }
 
         // Dumps de travamento: exe.PID.dmp
@@ -621,7 +736,7 @@ public sealed class CacheScanner : IScanner
         {
             var fn = Path.GetFileName(dmp);
             if (exes.Any(e => fn.StartsWith(e + ".", StringComparison.OrdinalIgnoreCase)))
-                results.Add(F.File(dmp, FindingCategory.Caches, 95, "Dump de travamento do programa"));
+                results.Add(F.File(dmp, FindingCategory.Caches, 95, L.T("Dump de travamento do programa")));
         }
 
         // Relatórios de erro (WER): AppCrash_exe_hash..., AppHang_exe_...
@@ -633,7 +748,7 @@ public sealed class CacheScanner : IScanner
                     if (parts.Length < 3) continue;
                     var exe = parts[1];
                     if (exes.Any(e => e.Equals(exe, StringComparison.OrdinalIgnoreCase) || (exe.Length >= 10 && e.StartsWith(exe, StringComparison.OrdinalIgnoreCase))))
-                        results.Add(F.Dir(d, FindingCategory.Caches, 90, "Relatório de erro do Windows sobre o programa"));
+                        results.Add(F.Dir(d, FindingCategory.Caches, 90, L.T("Relatório de erro do Windows sobre o programa")));
                 }
         return results;
     }
@@ -642,19 +757,19 @@ public sealed class CacheScanner : IScanner
 /// <summary>Programa solto sem pasta própria (um .exe direto em Downloads): o próprio arquivo é o que se remove.</summary>
 public sealed class PortableScanner : IScanner
 {
-    public string Name => "Programa solto";
+    public string Name => L.T("Programa solto");
 
     public IEnumerable<Finding> Scan(Evidence ev, CancellationToken ct)
     {
         foreach (var f in ev.ExtraFiles.Where(System.IO.File.Exists))
-            yield return F.File(f, FindingCategory.InstallFolder, 100, "Arquivo do programa solto");
+            yield return F.File(f, FindingCategory.InstallFolder, 100, L.T("Arquivo do programa solto"));
     }
 }
 
 /// <summary>Caminhos que a internet (lista de saves de jogos) documenta para o programa. Só existem se estiverem mesmo no disco.</summary>
 public sealed class DocumentedPathsScanner : IScanner
 {
-    public string Name => "Locais documentados na internet";
+    public string Name => L.T("Locais documentados na internet");
 
     public IEnumerable<Finding> Scan(Evidence ev, CancellationToken ct)
     {
@@ -662,7 +777,7 @@ public sealed class DocumentedPathsScanner : IScanner
         foreach (var dp in ev.OnlinePaths)
         {
             ct.ThrowIfCancellationRequested();
-            var reason = $"Documentado em {dp.Source}";
+            var reason = L.F($"Documentado em {dp.Source}");
             if (dp.Kind == FindingKind.RegistryKey)
             {
                 if (RegUtil.Exists(dp.Path)) results.Add(Web(F.Key(dp.Path, 90, reason)));
@@ -695,24 +810,24 @@ public static class ScanEngine
         var scanners = DefaultScanners();
         var tasks = scanners.Select(s => Task.Run(() =>
         {
-            progress?.Report($"Procurando: {s.Name}...");
+            progress?.Report(L.F($"Procurando: {s.Name}..."));
             var sw = System.Diagnostics.Stopwatch.StartNew();
-            try { var list = s.Scan(ev, ct).ToList(); progress?.Report($"{s.Name}: {list.Count} item(ns) em {sw.Elapsed.TotalSeconds:0.0}s"); return list; }
+            try { var list = s.Scan(ev, ct).ToList(); progress?.Report(L.F($"{s.Name}: {list.Count} item(ns) em {sw.Elapsed.TotalSeconds:0.0}s")); return list; }
             catch (OperationCanceledException) { throw; }
-            catch (Exception ex) { progress?.Report($"{s.Name}: erro — {ex.Message}"); return new List<Finding>(); }
+            catch (Exception ex) { progress?.Report(L.F($"{s.Name}: erro — {ex.Message}")); return new List<Finding>(); }
         }, ct)).ToList();
         var all = (await Task.WhenAll(tasks)).SelectMany(x => x).ToList();
 
         var merged = Merge(all);
         merged = Collapse(merged);
 
-        progress?.Report("Calculando tamanhos e riscos...");
+        progress?.Report(L.T("Calculando tamanhos e riscos..."));
         Parallel.ForEach(merged.Where(f => f.Kind is FindingKind.Directory or FindingKind.File), f => f.SizeBytes = PathUtil.Size(f.Path));
         foreach (var f in merged)
         {
             RiskClassifier.Classify(f, ev);
             // Caminho que só uma lista da internet documenta nunca é "Seguro": a lista pode estar errada (ou ter sido adulterada).
-            if (f.FromWeb && f.Risk == RiskLevel.Safe) { f.Risk = RiskLevel.Caution; f.RiskReason = "Local documentado só por uma lista da internet — confira antes de remover"; }
+            if (f.FromWeb && f.Risk == RiskLevel.Safe) { f.Risk = RiskLevel.Caution; f.RiskReason = L.T("Local documentado só por uma lista da internet — confira antes de remover"); }
             // Fantasmas (programa já removido) e itens só documentados na web: nunca pré-marcados.
             f.SuggestedSelected = !f.IsBlocked && f.Risk == RiskLevel.Safe && f.Category != FindingCategory.Saves && !f.FromWeb && !ev.App.IsGhost;
         }

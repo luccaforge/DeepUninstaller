@@ -9,6 +9,9 @@ namespace DeepUninstaller.App;
 public partial class FindingItem : ObservableObject
 {
     public Finding F { get; }
+    /// <summary>De qual programa é (só na remoção de vários).</summary>
+    public BatchRow? Owner { get; init; }
+    public string OwnerName => Owner?.Item.Name ?? "";
 
     public FindingItem(Finding f)
     {
@@ -39,10 +42,12 @@ public partial class FindingItem : ObservableObject
         FindingKind.LauncherEntry => "",
         _ => ""
     };
-    public string ShortPath => F.Kind is FindingKind.RegistryValue or FindingKind.LauncherEntry
-        ? (string.IsNullOrEmpty(F.ValueName) ? "(Padrão)" : F.ValueName!)
+    public string ShortPath => F.Kind is FindingKind.RegistryValue or FindingKind.LauncherEntry or FindingKind.PathEntry
+        ? (string.IsNullOrEmpty(F.ValueName) ? L.T("(Padrão)") : F.ValueName!)
         : F.Path;
-    public string SubPath => F.Kind is FindingKind.RegistryValue or FindingKind.LauncherEntry ? F.Path : "";
+    public string SubPath => F.Kind is FindingKind.RegistryValue or FindingKind.LauncherEntry or FindingKind.PathEntry ? F.Path : "";
+    /// <summary>Lido pelos leitores de tela.</summary>
+    public override string ToString() => $"{RiskLabel}: {DisplayPath}. {ReasonLine}";
     public string ReasonLine => F.RiskReason is null ? F.ReasonText : $"{F.ReasonText}  •  {F.RiskReason}";
     public string KindLabel => Labels.Of(F.Kind);
     public string DisplayPath => F.DisplayPath;
@@ -50,9 +55,9 @@ public partial class FindingItem : ObservableObject
     public long Size => F.SizeBytes ?? 0;
     public string ConfidenceLabel => $"{F.Confidence}%";
     public string Reason => F.ReasonText;
-    public string RiskLabel => F.IsBlocked ? "Bloqueado" : Labels.Of(F.Risk);
-    public string RiskDetail => F.RiskReason ?? (F.Risk == RiskLevel.Safe ? "Evidência forte de que pertence a este programa" : "");
-    public string Tooltip => $"{F.DisplayPath}\n\nPor que foi encontrado: {F.ReasonText}\nRisco: {RiskLabel}{(F.RiskReason != null ? " — " + F.RiskReason : "")}";
+    public string RiskLabel => F.IsBlocked ? L.T("Bloqueado") : Labels.Of(F.Risk);
+    public string RiskDetail => F.RiskReason ?? (F.Risk == RiskLevel.Safe ? L.T("Evidência forte de que pertence a este programa") : "");
+    public string Tooltip => L.F($"{F.DisplayPath}\n\nPor que foi encontrado: {F.ReasonText}\nRisco: {RiskLabel}{(F.RiskReason != null ? " — " + F.RiskReason : "")}");
 
     public Brush RiskSoft => F.IsBlocked ? Brushes_.BlockedSoft : F.Risk switch
     {
@@ -72,6 +77,7 @@ public partial class FindingItem : ObservableObject
 internal static class Brushes_
 {
     private static SolidColorBrush B(string hex) { var b = (SolidColorBrush)new BrushConverter().ConvertFromString(hex)!; b.Freeze(); return b; }
+    public static readonly SolidColorBrush Muted = B("#8E98AE");
     public static readonly SolidColorBrush Safe = B("#22C55E");
     public static readonly SolidColorBrush Caution = B("#F59E0B");
     public static readonly SolidColorBrush Danger = B("#EF4444");

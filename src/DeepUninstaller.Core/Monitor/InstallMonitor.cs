@@ -9,6 +9,9 @@ namespace DeepUninstaller.Core.Monitor;
 
 public sealed class TraceItem
 {
+    /// <summary>Lido pelos leitores de tela.</summary>
+    public override string ToString() => $"{Kind}: {Path} {ValueName}";
+
     public FindingKind Kind { get; set; }
     public string Path { get; set; } = "";
     public string? ValueName { get; set; }
@@ -16,13 +19,16 @@ public sealed class TraceItem
 
 public sealed class InstallTrace
 {
+    /// <summary>Lido pelos leitores de tela.</summary>
+    public override string ToString() => $"{Name}, {CreatedLabel}";
+
     public string Name { get; set; } = "";
     public DateTime CreatedUtc { get; set; }
     public List<TraceItem> Items { get; set; } = new();
     /// <summary>Entradas de desinstalação criadas durante a instalação (para associar ao programa).</summary>
     public List<string> UninstallKeys { get; set; } = new();
     public string? FilePath { get; set; }
-    public string CreatedLabel => CreatedUtc.ToLocalTime().ToString("dd/MM/yyyy HH:mm");
+    public string CreatedLabel => CreatedUtc.ToLocalTime().ToString(L.DateTime);
     public int Count => Items.Count;
 }
 
@@ -107,7 +113,7 @@ public static class InstallMonitor
         {
             ct.ThrowIfCancellationRequested();
             if (!Directory.Exists(root)) continue;
-            progress?.Report($"Lendo {root}...");
+            progress?.Report(L.F($"Lendo {root}..."));
             bool driveRoot = root.Length <= 3;
             WalkDirs(root, depth, s.Dirs, driveRoot, ct);
         }
@@ -116,7 +122,7 @@ public static class InstallMonitor
         foreach (var d in new[] { KnownDirs.StartMenuPrograms, KnownDirs.CommonStartMenuPrograms })
             try { foreach (var f in Directory.EnumerateFiles(d, "*.lnk", PathUtil.Deep)) s.Files.Add(f); } catch (Exception swallowed) { Log.Swallowed(swallowed); }
 
-        progress?.Report("Lendo o registro...");
+        progress?.Report(L.T("Lendo o registro..."));
         foreach (var root in new[] { @"HKCU\Software", @"HKLM\SOFTWARE", @"HKLM\SOFTWARE\WOW6432Node" })
             WalkKeys(root, 4, s.Keys, ct);
         foreach (var root in UninstallRoots.All) foreach (var k in RegUtil.SubKeys(root)) s.Keys.Add(RegUtil.Combine(root, k));
@@ -203,7 +209,7 @@ public static class InstallMonitor
         var s = Take(name, progress, ct);
         s.Auto = auto;
         Save(s, PendingFile);
-        progress?.Report($"Foto inicial salva ({s.Dirs.Count:N0} pastas, {s.Keys.Count:N0} chaves). Agora instale o programa.");
+        progress?.Report(L.F($"Foto inicial salva ({s.Dirs.Count:N0} pastas, {s.Keys.Count:N0} chaves). Agora instale o programa."));
     }, ct);
 
     public static void CancelPending() { try { File.Delete(PendingFile); } catch (Exception swallowed) { Log.Swallowed(swallowed); } }
@@ -213,7 +219,7 @@ public static class InstallMonitor
     {
         var before = Load(PendingFile);
         var after = Take(before.Name, progress, ct);
-        progress?.Report("Comparando...");
+        progress?.Report(L.T("Comparando..."));
         var trace = new InstallTrace { Name = before.Name, CreatedUtc = DateTime.UtcNow };
 
         foreach (var d in TopMost(after.Dirs.Except(before.Dirs, StringComparer.OrdinalIgnoreCase)))
@@ -242,7 +248,7 @@ public static class InstallMonitor
             if (trace.UninstallKeys.Count == 0 && !trace.Items.Any(i => i.Kind == FindingKind.Directory))
             {
                 File.Delete(PendingFile);
-                progress?.Report("Nenhuma instalação detectada; nada foi salvo.");
+                progress?.Report(L.T("Nenhuma instalação detectada; nada foi salvo."));
                 return null;
             }
             // O nome do programa vem da própria entrada de desinstalação que ele criou.
@@ -257,7 +263,7 @@ public static class InstallMonitor
         trace.FilePath = Path.Combine(TracesDir, $"{DateTime.Now:yyyyMMdd-HHmmss}_{safe}.json");
         File.WriteAllText(trace.FilePath, JsonSerializer.Serialize(trace, new JsonSerializerOptions { WriteIndented = true }));
         File.Delete(PendingFile);
-        progress?.Report($"Rastro salvo: {trace.Items.Count} item(ns) novos.");
+        progress?.Report(L.F($"Rastro salvo: {trace.Items.Count} item(ns) novos."));
         return trace;
     }, ct);
 

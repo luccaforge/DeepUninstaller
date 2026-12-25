@@ -31,11 +31,11 @@ public partial class SetupWindow : Window
         if (_existingDir != null) _installDir = _existingDir;
         if (_uninstall)
         {
-            WelcomeTitle.Text = "Desinstalar";
-            WelcomeSub.Text = "O DeepUninstaller será removido deste computador. Os bloqueios de processos feitos por ele serão desfeitos.";
+            WelcomeTitle.Text = L.T("Desinstalar");
+            WelcomeSub.Text = L.T("O DeepUninstaller será removido deste computador. Os bloqueios de processos feitos por ele serão desfeitos.");
             InstallOptions.Visibility = Visibility.Collapsed;
             UninstallOptions.Visibility = Visibility.Visible;
-            MainBtn.Content = "Desinstalar";
+            MainBtn.Content = L.T("Desinstalar");
         }
         else
         {
@@ -57,13 +57,13 @@ public partial class SetupWindow : Window
         int cmp = installed == null ? 1 : current.CompareTo(installed);
 
         InstalledInfo.Visibility = Visibility.Visible;
-        InstalledTitle.Text = installed == null ? "O DeepUninstaller já está instalado neste computador"
-            : cmp > 0 ? $"Versão {installed} instalada — esta é a {current}"
-            : cmp == 0 ? $"A versão {current} já está instalada"
-            : $"Uma versão mais nova ({installed}) está instalada — esta é a {current}";
-        InstalledDetail.Text = $"Em {dir}. Atualizar mantém a pasta, os atalhos, as configurações, a quarentena e os bloqueios de processos. " +
-                               "Para instalar em outra pasta, escolha abaixo e use “Instalar”.";
-        UpdateBtn.Content = cmp > 0 ? "Atualizar" : cmp == 0 ? "Reparar" : "Voltar para esta versão";
+        InstalledTitle.Text = installed == null ? L.T("O DeepUninstaller já está instalado neste computador")
+            : cmp > 0 ? L.F($"Versão {installed} instalada — esta é a {current}")
+            : cmp == 0 ? L.F($"A versão {current} já está instalada")
+            : L.F($"Uma versão mais nova ({installed}) está instalada — esta é a {current}");
+        InstalledDetail.Text = L.F($"Em {dir}. Atualizar mantém a pasta, os atalhos, as configurações, a quarentena e os bloqueios de processos. ") +
+                               L.T("Para instalar em outra pasta, escolha abaixo e use “Instalar”.");
+        UpdateBtn.Content = cmp > 0 ? L.T("Atualizar") : cmp == 0 ? L.T("Reparar") : L.T("Voltar para esta versão");
         UpdateBtn.Visibility = Visibility.Visible;
         // "Atualizar" vira a ação principal; "Instalar" continua ao lado, para quem quer outra pasta.
         MainBtn.Style = (Style)FindResource("GhostBtn");
@@ -93,7 +93,7 @@ public partial class SetupWindow : Window
 
     void Browse_Click(object s, RoutedEventArgs e)
     {
-        var dlg = new OpenFolderDialog { Title = "Escolha a pasta de instalação", InitialDirectory = _installDir };
+        var dlg = new OpenFolderDialog { Title = L.T("Escolha a pasta de instalação"), InitialDirectory = _installDir };
         if (dlg.ShowDialog(this) == true)
         {
             _installDir = Installer.NormalizeDir(dlg.FolderName);
@@ -118,7 +118,7 @@ public partial class SetupWindow : Window
         PageProgress.Visibility = Visibility.Visible;
         MainBtn.IsEnabled = false;
         UpdateBtn.IsEnabled = false;
-        ProgressTitle.Text = _uninstall ? "Desinstalando…" : _updating ? "Atualizando…" : "Instalando…";
+        ProgressTitle.Text = _uninstall ? L.T("Desinstalando…") : _updating ? L.T("Atualizando…") : L.T("Instalando…");
 
         var progress = new Progress<(double pct, string msg)>(p =>
         {
@@ -134,7 +134,7 @@ public partial class SetupWindow : Window
                 bool purge = PurgeCheck.IsChecked == true;
                 var warnings = await Task.Run(() => Installer.Uninstall(_installDir, purge, progress));
                 DoneTitle.Text = "Removido";
-                DoneSub.Text = "O DeepUninstaller foi desinstalado com sucesso." + (warnings.Count > 0 ? "\n\n" + string.Join("\n", warnings) : "");
+                DoneSub.Text = L.T("O DeepUninstaller foi desinstalado com sucesso.") + (warnings.Count > 0 ? "\n\n" + string.Join("\n", warnings) : "");
                 LaunchCheck.Visibility = Visibility.Collapsed;
             }
             else
@@ -142,15 +142,15 @@ public partial class SetupWindow : Window
                 _installDir = Installer.NormalizeDir(_installDir);
                 bool desktop = DesktopCheck.IsChecked == true;
                 await Task.Run(() => Installer.Install(_installDir, desktop, progress));
-                if (_updating) DoneTitle.Text = "Atualizado";
+                if (_updating) DoneTitle.Text = L.T("Atualizado");
                 DoneSub.Text = _updating
-                    ? $"O DeepUninstaller foi atualizado para a versão {Installer.Version}. Suas configurações, a quarentena e os bloqueios foram mantidos."
-                    : "O DeepUninstaller foi instalado e está no Menu Iniciar.";
+                    ? L.F($"O DeepUninstaller foi atualizado para a versão {Installer.Version}. Suas configurações, a quarentena e os bloqueios foram mantidos.")
+                    : L.T("O DeepUninstaller foi instalado e está no Menu Iniciar.");
             }
             _stage = Stage.Done;
             PageProgress.Visibility = Visibility.Collapsed;
             PageDone.Visibility = Visibility.Visible;
-            MainBtn.Content = "Concluir";
+            MainBtn.Content = L.T("Concluir");
             MainBtn.Style = (Style)FindResource("PrimaryBtn");
             MainBtn.IsEnabled = true;
             UpdateBtn.Visibility = Visibility.Collapsed;
@@ -168,8 +168,8 @@ public partial class SetupWindow : Window
             ErrorText.Visibility = Visibility.Visible;
             MainBtn.IsEnabled = true;
             UpdateBtn.IsEnabled = true;
-            if (_updating) { UpdateBtn.Content = "Tentar novamente"; MainBtn.Content = "Instalar"; }
-            else MainBtn.Content = "Tentar novamente";
+            if (_updating) { UpdateBtn.Content = L.T("Tentar novamente"); MainBtn.Content = L.T("Instalar"); }
+            else MainBtn.Content = L.T("Tentar novamente");
             _updating = false;
             if (_silent) { ExitCode = 1; Close(); }
         }

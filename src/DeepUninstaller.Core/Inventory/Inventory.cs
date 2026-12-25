@@ -240,7 +240,10 @@ public static class InventoryService
             .GroupBy(w => (TextNorm.Compact(w.Name), w.Version ?? "", w.InstallLocation ?? ""))
             .Select(g => g.First());
 
-        return dedup.Concat(steam).Concat(epic)
+        var store = new List<InstalledApp>();
+        try { store = StoreInventory.Load(); } catch (Exception ex) { Log.Warn("Não foi possível listar os apps da Microsoft Store", ex); }
+
+        return dedup.Concat(steam).Concat(epic).Concat(store)
             .OrderBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
     }

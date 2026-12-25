@@ -29,7 +29,7 @@ public static class ProcessCloser
         var list = new List<ProcGroup>();
         foreach (var g in targets)
         {
-            if (!g.CanClose) { result.Blocked.Add($"{g.Name} ({(g.IsSelf ? "é o próprio DeepUninstaller" : "essencial do Windows")})"); continue; }
+            if (!g.CanClose) { result.Blocked.Add($"{g.Name} ({(g.IsSelf ? L.T("é o próprio DeepUninstaller") : L.T("essencial do Windows"))})"); continue; }
             if (!list.Contains(g)) list.Add(g);
             if (includeChildren)
                 foreach (var child in Descendants(g))
@@ -109,7 +109,7 @@ public static class ProcessCloser
                 if (pending) continue;
                 p.Kill();
                 if (p.WaitForExit(3000)) { closed++; freed += info.Memory; }
-                else result.Failed.Add($"{g.Name} (pid {info.Pid}) não respondeu");
+                else result.Failed.Add(L.F($"{g.Name} (pid {info.Pid}) não respondeu"));
             }
             catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
             {

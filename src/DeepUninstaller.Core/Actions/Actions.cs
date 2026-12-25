@@ -19,7 +19,7 @@ public static class ZipBackup
             int count = 0;
             Directory.CreateDirectory(Path.GetDirectoryName(zipPath)!);
             using var zip = ZipFile.Open(zipPath, ZipArchiveMode.Create);
-            var index = new StringBuilder("Backup criado pelo DeepUninstaller em " + DateTime.Now.ToString("dd/MM/yyyy HH:mm") + "\r\n\r\n");
+            var index = new StringBuilder(L.T("Backup criado pelo DeepUninstaller em ") + DateTime.Now.ToString(L.DateTime) + "\r\n\r\n");
             int n = 0;
             foreach (var p in paths)
             {
@@ -40,14 +40,14 @@ public static class ZipBackup
                         try { entry.LastWriteTime = File.GetLastWriteTime(f); } catch (Exception swallowed) { Log.Swallowed(swallowed); }
                         using var dst = entry.Open();
                         src.CopyTo(dst);
-                        if (++count % 200 == 0) progress?.Report($"Compactando... {count} arquivos");
+                        if (++count % 200 == 0) progress?.Report(L.F($"Compactando... {count} arquivos"));
                     }
                     catch (Exception ex) { skipped.Add($"{f}: {ex.Message}"); }
                 }
             }
             var idx = zip.CreateEntry("LEIA-ME_caminhos_originais.txt");
             using (var w = new StreamWriter(idx.Open(), Encoding.UTF8)) w.Write(index.ToString());
-            progress?.Report($"Backup concluído: {count} arquivos.");
+            progress?.Report(L.F($"Backup concluído: {count} arquivos."));
             return (count, skipped);
         }, ct);
 }
@@ -59,20 +59,21 @@ public static partial class NativeUninstaller
 
     public static bool HasNativeUninstaller(InstalledApp app) =>
         !app.IsGhost && !app.IsPortable &&
-        (app.Source is AppSource.Steam || !string.IsNullOrWhiteSpace(app.UninstallString) || (app.IsWindowsInstaller && app.ProductCode != null));
+        (app.Source is AppSource.Steam || app.IsPackaged || !string.IsNullOrWhiteSpace(app.UninstallString) || (app.IsWindowsInstaller && app.ProductCode != null));
 
     public static string Describe(InstalledApp app) => app.Source switch
     {
-        AppSource.Steam => "Desinstalar pela Steam (confirme na janela da Steam)",
-        AppSource.Portatil => "Programa solto: não tem desinstalador — a pasta/arquivo e as sobras dele serão removidos pelo DeepUninstaller",
-        AppSource.Removido => "Este programa já foi removido — só as sobras dele serão procuradas",
-        AppSource.Epic when string.IsNullOrWhiteSpace(app.UninstallString) => "A Epic não tem desinstalador próprio — a remoção será feita pelo DeepUninstaller",
-        _ => "Executar o desinstalador oficial do programa"
+        AppSource.Steam => L.T("Desinstalar pela Steam (confirme na janela da Steam)"),
+        AppSource.Loja or AppSource.Xbox => L.T("Remover o app pelo Windows (o mesmo que desinstalar pelas Configurações)"),
+        AppSource.Portatil => L.T("Programa solto: não tem desinstalador — a pasta/arquivo e as sobras dele serão removidos pelo DeepUninstaller"),
+        AppSource.Removido => L.T("Este programa já foi removido — só as sobras dele serão procuradas"),
+        AppSource.Epic when string.IsNullOrWhiteSpace(app.UninstallString) => L.T("A Epic não tem desinstalador próprio — a remoção será feita pelo DeepUninstaller"),
+        _ => L.T("Executar o desinstalador oficial do programa")
     };
 
     public static ProcessStartInfo? Build(InstalledApp app, bool silent)
     {
-        if (app.IsGhost || app.IsPortable) return null;
+        if (app.IsGhost || app.IsPortable || app.IsPackaged) return null;
         if (app.Source == AppSource.Steam || string.IsNullOrWhiteSpace(app.UninstallString) && !(app.IsWindowsInstaller && app.ProductCode != null))
             return null;
 
@@ -86,7 +87,61 @@ public static partial class NativeUninstaller
         var (file, args) = PathUtil.SplitCommand(cmd);
         if (silent && string.IsNullOrWhiteSpace(app.QuietUninstallString) && InnoRx().IsMatch(file))
             args = (args + " /VERYSILENT /SUPPRESSMSGBOXES /NORESTART").Trim();
+        else if (silent && string.IsNullOrWhiteSpace(app.QuietUninstallString) && IsNsis(file) && !Regex.IsMatch(args, @"(^|\s)/S(\s|$)"))
+            args = ("/S " + args).Trim();   // maiúsculo: o NSIS diferencia. Vem antes porque "_?=" tem que ser sempre o último.
         return new ProcessStartInfo(file, args) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(file) ?? "" };
+    }
+
+    /// <summary>
+    /// Desinstalador feito com NSIS (Nullsoft): aceita "/S" para rodar sem perguntas. Reconhecido pela assinatura gravada no próprio
+    /// arquivo, nunca pelo nome: passar "/S" a outro tipo de desinstalador poderia ter outro significado.
+    /// </summary>
+    internal static bool IsNsis(string exe)
+    {
+        try
+        {
+            if (!File.Exists(exe)) return false;
+            using var fs = new FileStream(exe, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            var buf = new byte[(int)Math.Min(fs.Length, 4 * 1024 * 1024)];
+            fs.ReadExactly(buf);
+            // 0xDEADBEEF + "NullsoftInst" = cabeçalho dos dados do NSIS.
+            return buf.AsSpan().IndexOf(new byte[] { 0xEF, 0xBE, 0xAD, 0xDE, (byte)'N', (byte)'u', (byte)'l', (byte)'l', (byte)'s', (byte)'o', (byte)'f', (byte)'t', (byte)'I', (byte)'n', (byte)'s', (byte)'t' }) >= 0;
+        }
+        catch (Exception ex) { Log.Swallowed(ex); return false; }
+    }
+
+    /// <summary>Dá para desinstalar sem nenhuma janela? (MSI, Inno Setup, NSIS, app da Loja ou comando silencioso informado pelo programa)</summary>
+    public static bool SupportsSilent(InstalledApp app)
+    {
+        if (app.IsPackaged) return true;
+        if (!HasNativeUninstaller(app) || app.Source == AppSource.Steam) return false;
+        if (!string.IsNullOrWhiteSpace(app.QuietUninstallString)) return true;
+        var cmd = app.UninstallString ?? "";
+        if (app.IsWindowsInstaller && app.ProductCode != null && (cmd.Length == 0 || cmd.Contains("msiexec", StringComparison.OrdinalIgnoreCase))) return true;
+        if (cmd.Contains("://")) return false;
+        var (file, _) = PathUtil.SplitCommand(cmd);
+        return InnoRx().IsMatch(file) || IsNsis(file);
+    }
+
+    /// <summary>
+    /// Roda o desinstalador de qualquer tipo (comum, Steam, Loja) e espera o programa sumir da lista do Windows.
+    /// Devolve null se saiu, ou o motivo por que ainda está instalado.
+    /// </summary>
+    public static async Task<string?> UninstallAndWaitAsync(InstalledApp app, bool silent, TimeSpan timeout, CancellationToken ct)
+    {
+        if (app.IsPackaged) return await StoreInventory.RemoveAsync(app, ct);
+        if (app.Source == AppSource.Steam && app.StoreId != null) StartSteamUninstall(app.StoreId);
+        else if (Build(app, silent) is { } psi)
+        {
+            var code = await RunAsync(app, psi, ct);
+            // 1602 = cancelado pelo usuário (MSI). Não adianta esperar.
+            if (code == 1602 && StillInstalled(app)) return L.T("Cancelado no desinstalador");
+        }
+        else return null;
+        // Inno/NSIS se copiam para o Temp e o original sai logo: o que vale é o registro sumir.
+        var until = DateTime.UtcNow + timeout;
+        while (StillInstalled(app) && DateTime.UtcNow < until) await Task.Delay(1000, ct);
+        return StillInstalled(app) ? L.T("O desinstalador terminou ou foi fechado, mas o programa ainda aparece como instalado") : null;
     }
 
     /// <summary>
@@ -141,11 +196,11 @@ public static partial class NativeUninstaller
         var (file, _) = PathUtil.SplitCommand(cmd);
         var full = PathUtil.Normalize(file);
         if (full is null) return null;
-        if (!File.Exists(full)) return $"O desinstalador registrado não existe mais ({full}). Provavelmente só as sobras serão removidas.";
+        if (!File.Exists(full)) return L.F($"O desinstalador registrado não existe mais ({full}). Provavelmente só as sobras serão removidas.");
         foreach (var bad in new[] { KnownDirs.Temp, KnownDirs.Downloads })
             if (PathUtil.IsUnderOrEqual(full, bad))
-                return $"Atenção: o desinstalador registrado está em um local incomum ({full}). Confira se este programa é mesmo o que você pensa antes de executá-lo." +
-                       (IsPerUser(app) ? " Ele vai rodar SEM privilégio de administrador." : "");
+                return L.F($"Atenção: o desinstalador registrado está em um local incomum ({full}). Confira se este programa é mesmo o que você pensa antes de executá-lo.") +
+                       (IsPerUser(app) ? L.T(" Ele vai rodar SEM privilégio de administrador.") : "");
         return null;
     }
 
@@ -155,16 +210,17 @@ public static partial class NativeUninstaller
     public static bool StillInstalled(InstalledApp app) => app.Source switch
     {
         AppSource.Steam => app.ManifestPath != null && File.Exists(app.ManifestPath),
+        AppSource.Loja or AppSource.Xbox => app.StoreId != null && StoreInventory.IsInstalled(app.StoreId),
         AppSource.Epic when app.UninstallKeyPath is null => app.ManifestPath != null && File.Exists(app.ManifestPath),
         _ => app.UninstallKeyPath != null && RegUtil.Exists(app.UninstallKeyPath)
     };
 
     public static string? LauncherRunningWarning(InstalledApp app) => app.Source switch
     {
-        AppSource.Epic when ProcUtil.IsRunning("EpicGamesLauncher") => "O Epic Games Launcher está aberto. Feche-o antes de remover para ele não recriar os arquivos.",
-        AppSource.Gog when ProcUtil.IsRunning("GalaxyClient") => "O GOG Galaxy está aberto. Feche-o antes de continuar.",
-        AppSource.Ubisoft when ProcUtil.IsRunning("upc", "UbisoftConnect") => "O Ubisoft Connect está aberto. Feche-o antes de continuar.",
-        AppSource.Ea when ProcUtil.IsRunning("EADesktop") => "O EA app está aberto. Feche-o antes de continuar.",
+        AppSource.Epic when ProcUtil.IsRunning("EpicGamesLauncher") => L.T("O Epic Games Launcher está aberto. Feche-o antes de remover para ele não recriar os arquivos."),
+        AppSource.Gog when ProcUtil.IsRunning("GalaxyClient") => L.T("O GOG Galaxy está aberto. Feche-o antes de continuar."),
+        AppSource.Ubisoft when ProcUtil.IsRunning("upc", "UbisoftConnect") => L.T("O Ubisoft Connect está aberto. Feche-o antes de continuar."),
+        AppSource.Ea when ProcUtil.IsRunning("EADesktop") => L.T("O EA app está aberto. Feche-o antes de continuar."),
         _ => null
     };
 }
@@ -172,6 +228,14 @@ public static partial class NativeUninstaller
 public sealed class AppSettings
 {
     public int AutoPurgeDays { get; set; } = 30;
+    /// <summary>Prazo de sessões que guardam saves de jogo.</summary>
+    public int AutoPurgeSavesDays { get; set; } = 180;
+    /// <summary>Criar um ponto de restauração do Windows antes de remover.</summary>
+    public bool RestorePoint { get; set; }
+    /// <summary>Fechar a janela esconde o programa perto do relógio (o monitor de instalações continua) em vez de sair.</summary>
+    public bool MinimizeToTray { get; set; }
+    /// <summary>Idioma da interface: "pt", "en" ou null (segue o Windows).</summary>
+    public string? Language { get; set; }
     public bool DryRun { get; set; } = true;
     public bool SilentUninstall { get; set; }
     public string? BackupFolder { get; set; }
@@ -230,5 +294,22 @@ public sealed class AppSettings
         }
     }
 
-    public string EffectiveBackupFolder => BackupFolder ?? Path.Combine(KnownDirs.Documents, "DeepUninstaller Backups");
+    public static string DefaultBackupFolder => Path.Combine(KnownDirs.Documents, "DeepUninstaller Backups");
+    /// <summary>Vazio ou inválido (de versões antigas) vale como "não escolhido": usa a pasta padrão.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string EffectiveBackupFolder => IsValidFolder(BackupFolder) ? BackupFolder!.Trim() : DefaultBackupFolder;
+
+    /// <summary>Caminho completo, numa unidade que existe.</summary>
+    public static bool IsValidFolder(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return false;
+        try
+        {
+            var p = path.Trim();
+            if (!Path.IsPathFullyQualified(p) || p.IndexOfAny(Path.GetInvalidPathChars()) >= 0) return false;
+            var full = Path.GetFullPath(p);
+            return full.AsSpan(Path.GetPathRoot(full)!.Length).IndexOfAny("*?\"<>|:") < 0 && Directory.Exists(Path.GetPathRoot(full));
+        }
+        catch { return false; }
+    }
 }

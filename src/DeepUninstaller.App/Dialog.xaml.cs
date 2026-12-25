@@ -1,3 +1,4 @@
+using DeepUninstaller.Core.Util;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -13,6 +14,7 @@ public partial class Dialog : Window
     {
         InitializeComponent();
         if (owner is { IsLoaded: true }) Owner = owner; else WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        Title = title;   // lido pelos leitores de tela ao abrir
         TitleText.Text = title;
         MessageText.Text = message;
         OkBtn.Content = okText;
@@ -37,14 +39,14 @@ public partial class Dialog : Window
     private void Ok_Click(object sender, RoutedEventArgs e) { DialogResult = true; }
     private void Cancel_Click(object sender, RoutedEventArgs e) { DialogResult = false; }
 
-    public static bool Confirm(Window? owner, string title, string message, string okText = "Continuar", string cancelText = "Cancelar", DialogKind kind = DialogKind.Question)
-        => new Dialog(owner, title, message, kind, okText, cancelText).ShowDialog() == true;
+    public static bool Confirm(Window? owner, string title, string message, string? okText = null, string? cancelText = null, DialogKind kind = DialogKind.Question)
+        => new Dialog(owner, title, message, kind, okText ?? "Continuar", cancelText ?? "Cancelar").ShowDialog() == true;
 
     /// <summary>Confirmação com uma caixinha extra (ex.: "Não mostrar novamente"). <paramref name="optionChecked"/> vale qualquer que seja o botão escolhido.</summary>
     public static bool ConfirmWithOption(Window? owner, string title, string message, string optionText, out bool optionChecked,
-        string okText = "Continuar", string cancelText = "Cancelar", DialogKind kind = DialogKind.Question)
+        string? okText = null, string? cancelText = null, DialogKind kind = DialogKind.Question)
     {
-        var d = new Dialog(owner, title, message, kind, okText, cancelText);
+        var d = new Dialog(owner, title, message, kind, okText ?? L.T("Continuar"), cancelText ?? L.T("Cancelar"));
         d.OptionBox.Content = optionText;
         d.OptionBox.Visibility = Visibility.Visible;
         var ok = d.ShowDialog() == true;

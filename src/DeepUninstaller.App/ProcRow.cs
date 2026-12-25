@@ -29,25 +29,24 @@ public partial class ProcRow : ObservableObject
     [ObservableProperty] private bool isChecked;
     partial void OnIsCheckedChanged(bool value) => Changed?.Invoke();
 
-    /// <summary>Ícone do programa (do arquivo .exe). Sem ele, a lista mostra o símbolo do veredito.</summary>
+    /// <summary>Ícone do programa (veja <see cref="AppIcons"/>). Até ele carregar, a lista mostra o símbolo do veredito.</summary>
     [ObservableProperty, NotifyPropertyChangedFor(nameof(HasIcon), nameof(ShowGlyph))] private ImageSource? icon;
     public bool HasIcon => Icon != null;
     public bool ShowGlyph => Icon == null;
-    private string? _iconPath;
+    private string? _iconKey;
 
     public ProcRow(ProcGroup g) { G = g; Build(); LoadIcon(); }
 
     private void LoadIcon()
     {
-        var path = G.ExePath;
-        if (string.Equals(path, _iconPath, StringComparison.OrdinalIgnoreCase)) return;
-        _iconPath = path;
-        Icon = null;
-        if (path == null) return;
-        _ = Task.Run(() => ProcIcons.Load(path)).ContinueWith(t =>
+        var key = AppIcons.KeyOf(G);
+        if (key == _iconKey) return;
+        _iconKey = key;
+        var g = G;
+        _ = Task.Run(() => AppIcons.ForGroup(g)).ContinueWith(t =>
         {
-            if (t.IsCompletedSuccessfully && t.Result is { } img)
-                System.Windows.Application.Current?.Dispatcher.BeginInvoke(() => { if (_iconPath == path) Icon = img; });
+            if (t.IsCompletedSuccessfully)
+                System.Windows.Application.Current?.Dispatcher.BeginInvoke(() => { if (_iconKey == key) Icon = t.Result; });
         });
     }
 
@@ -60,6 +59,9 @@ public partial class ProcRow : ObservableObject
         OnPropertyChanged(string.Empty);
     }
 
+    /// <summary>Lido pelos leitores de tela.</summary>
+    public override string ToString() => $"{Name}, {VerdictLabel}, {MemoryLabel}";
+
     // ---- Lista ----
     public string Key => G.Key;
     public string Name => G.Name;
@@ -67,7 +69,7 @@ public partial class ProcRow : ObservableObject
     public double Cpu => G.Cpu;
     public string MemoryLabel => Format.Bytes(G.Memory);
     public string CpuLabel => G.Cpu >= 0.1 ? $"{G.Cpu:0.#}% CPU" : "0% CPU";
-    public string CountLabel => G.IsMerged ? $"{G.Members.Count} programas, {G.Count} processos" : G.Count > 1 ? $"{G.Count} processos" : "1 processo";
+    public string CountLabel => G.IsMerged ? L.F($"{G.Members.Count} programas, {G.Count} processos") : G.Count > 1 ? L.F($"{G.Count} processos") : L.T("1 processo");
     public string VerdictLabel => G.VerdictLabel;
     public string VerdictHint => G.VerdictHint;
     public string Reason => G.Reason;
@@ -106,11 +108,11 @@ public partial class ProcRow : ObservableObject
     public string Category => G.Category;
     public string WhatItIs => G.WhatItIs;
     public string Consequence => G.Consequence;
-    public string Path => G.ExePath ?? "(caminho protegido pelo Windows)";
+    public string Path => G.ExePath ?? L.T("(caminho protegido pelo Windows)");
     public bool HasPath => G.ExePath != null && File.Exists(G.ExePath);
     public string Company => G.Company ?? "";
     public string Meta => $"{MemoryLabel}  •  {CpuLabel}  •  {CountLabel}";
-    public string Pids => G.Count <= 6 ? "PID " + string.Join(", ", G.Pids) : "PID " + string.Join(", ", G.Pids.Take(6)) + $" e mais {G.Count - 6}";
+    public string Pids => G.Count <= 6 ? "PID " + string.Join(", ", G.Pids) : "PID " + string.Join(", ", G.Pids.Take(6)) + L.F($" e mais {G.Count - 6}");
 
     public IReadOnlyList<string> WhyLines { get; private set; } = Array.Empty<string>();
     public IReadOnlyList<SignalLine> SignalLines { get; private set; } = Array.Empty<SignalLine>();
@@ -123,8 +125,8 @@ public partial class ProcRow : ObservableObject
         DependLines = G.Dependents.Concat(G.DependsOn).ToList();
         SignalLines = G.Signals
             .OrderBy(s => s.Weight == 0 ? 1 : 0).ThenBy(s => s.Weight < 0 ? 0 : 1).ThenByDescending(s => Math.Abs(s.Weight))
-            .Select(s => s.Weight < 0 ? new SignalLine("manter", s.Text, Keep)
-                       : s.Weight > 0 ? new SignalLine("fechar", s.Text, Close)
+            .Select(s => s.Weight < 0 ? new SignalLine(L.T("manter"), s.Text, Keep)
+                       : s.Weight > 0 ? new SignalLine(L.T("fechar"), s.Text, Close)
                        : new SignalLine("info", s.Text, Info))
             .ToList();
     }

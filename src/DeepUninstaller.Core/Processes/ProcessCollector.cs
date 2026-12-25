@@ -299,7 +299,7 @@ public sealed class ProcessCollector
                 if (s.Disabled || string.IsNullOrEmpty(s.Exe)) continue;
                 string exe;
                 try { exe = Path.GetFullPath(s.Exe); } catch { continue; }
-                d.TryAdd(exe, s.Where == "pasta Inicializar" ? $"pasta Inicializar: {s.Name}" : $"{s.Where}: {s.Name}");
+                d.TryAdd(exe, s.Where == L.T("pasta Inicializar") ? L.F($"pasta Inicializar: {s.Name}") : $"{s.Where}: {s.Name}");
             }
         }
         catch (Exception swallowed) { Log.Swallowed(swallowed); }

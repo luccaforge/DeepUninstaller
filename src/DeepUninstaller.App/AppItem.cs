@@ -1,9 +1,5 @@
 using System.IO;
-using System.Runtime.InteropServices;
-using System.Windows;
-using System.Windows.Interop;
 using System.Windows.Media;
-using System.Windows.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
 using DeepUninstaller.Core.Inventory;
 using DeepUninstaller.Core.Models;
@@ -19,6 +15,13 @@ public partial class AppItem : ObservableObject
 
     [ObservableProperty] private ImageSource? icon;
     [ObservableProperty] private ImageSource? cover;
+
+    /// <summary>Marcado para desinstalar vários de uma vez.</summary>
+    [ObservableProperty] private bool isChecked;
+    public Action? CheckedChanged { get; set; }
+    partial void OnIsCheckedChanged(bool value) => CheckedChanged?.Invoke();
+
+    public override string ToString() => $"{Name}, {SourceLabel}, {SizeLabel}";
 
     public string Name => App.Name;
     public string Initial => string.IsNullOrEmpty(App.Name) ? "?" : App.Name.TrimStart('{', '[', '(')[..1].ToUpperInvariant();
@@ -36,6 +39,8 @@ public partial class AppItem : ObservableObject
         AppSource.Ea => B("#E2442F"),
         AppSource.Ubisoft => B("#0070FF"),
         AppSource.Msi => B("#334155"),
+        AppSource.Loja => B("#0E7490"),
+        AppSource.Xbox => B("#107C10"),
         AppSource.Portatil => B("#0F766E"),
         AppSource.Removido => B("#9A3412"),
         _ => B("#2B3346"),
@@ -48,7 +53,7 @@ public partial class AppItem : ObservableObject
     {
         try
         {
-            var bmp = LoadBitmap(path, 96);
+            var bmp = AppIcons.Bitmap(path, 96);
             if (bmp is null) return;
             System.Windows.Application.Current.Dispatcher.Invoke(() => Icon ??= bmp);
         }
@@ -64,10 +69,11 @@ public partial class AppItem : ObservableObject
             if (App.Source == AppSource.Steam && App.StoreId != null)
             {
                 var (icon, header) = SteamArt(App.StoreId);
-                if (header != null) Cover = LoadBitmap(header, 460);
-                if (icon != null) Icon = LoadBitmap(icon, 64);
+                if (header != null) Cover = AppIcons.Bitmap(header, 460);
+                if (icon != null) Icon = AppIcons.Bitmap(icon, 64);
             }
             Icon ??= ExeIcon(App);
+            if (App.Source is AppSource.Programa or AppSource.Msi) AppIcons.RememberBrand(App.Publisher, Icon);
         }
         catch (Exception swallowed) { Log.Swallowed(swallowed); }
     }
@@ -98,24 +104,6 @@ public partial class AppItem : ObservableObject
         return (icon, header);
     }
 
-    private static ImageSource? LoadBitmap(string path, int decodeWidth)
-    {
-        var bmp = new BitmapImage();
-        bmp.BeginInit();
-        bmp.CacheOption = BitmapCacheOption.OnLoad;
-        bmp.UriSource = new Uri(path);
-        bmp.DecodePixelWidth = decodeWidth;
-        bmp.EndInit();
-        bmp.Freeze();
-        return bmp;
-    }
-
-    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
-    private static extern uint ExtractIconEx(string file, int index, IntPtr[]? large, IntPtr[]? small, uint count);
-
-    [DllImport("user32.dll")]
-    private static extern bool DestroyIcon(IntPtr h);
-
     private static ImageSource? ExeIcon(InstalledApp app)
     {
         var candidates = new List<(string path, int index)>();
@@ -140,19 +128,14 @@ public partial class AppItem : ObservableObject
         var uninst = PathUtil.ExtractExePath(app.UninstallString);
         if (uninst != null && !uninst.Contains("msiexec", StringComparison.OrdinalIgnoreCase)) candidates.Add((uninst, 0));
 
+        // MSI: o Windows guarda o ícone do produto à parte (é o que aparece nas Configurações).
+        if (RegUtil.PackGuid(app.ProductCode) is { } packed)
+            foreach (var root in new[] { @"HKLM\Software\Classes\Installer\Products", @"HKCU\Software\Microsoft\Installer\Products" })
+                if (RegUtil.GetString($@"{root}\{packed}", "ProductIcon") is { Length: > 0 } product) candidates.Add((Environment.ExpandEnvironmentVariables(product), 0));
+        if (app.MainExePath != null) candidates.Add((app.MainExePath, 0));
+
         foreach (var (path, index) in candidates)
-        {
-            if (!File.Exists(path)) continue;
-            var large = new IntPtr[1];
-            if (ExtractIconEx(path, index, large, null, 1) == 0 || large[0] == IntPtr.Zero) continue;
-            try
-            {
-                var src = Imaging.CreateBitmapSourceFromHIcon(large[0], Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
-                src.Freeze();
-                return src;
-            }
-            finally { DestroyIcon(large[0]); }
-        }
-        return null;
+            if (AppIcons.FromFile(path, index) is { } icon) return icon;
+        return app.InstallLocation != null ? AppIcons.FromFolder(Path.Combine(app.InstallLocation, "x.exe")) : null;
     }
 }

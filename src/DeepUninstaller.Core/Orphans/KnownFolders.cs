@@ -36,20 +36,20 @@ public static class KnownFolders
     {
         // Claude e agentes de IA
         [".claude"] = T("Claude Code", "claude", "claudecode"),
-        [".windows-mcp"] = T("Windows-MCP (servidor MCP do Claude)", "windowsmcp", "claude", "uvx"),
-        [".windows-mcp-custom"] = T("Windows-MCP personalizado (servidor MCP do Claude)", "windowsmcp", "claude", "uvx"),
-        [".mcp-auth"] = T("MCP (autenticação do mcp-remote)", "mcpremote", "claude", "npx"),
+        [".windows-mcp"] = T(L.T("Windows-MCP (servidor MCP do Claude)"), "windowsmcp", "claude", "uvx"),
+        [".windows-mcp-custom"] = T(L.T("Windows-MCP personalizado (servidor MCP do Claude)"), "windowsmcp", "claude", "uvx"),
+        [".mcp-auth"] = T(L.T("MCP (autenticação do mcp-remote)"), "mcpremote", "claude", "npx"),
         [".mcp"] = T("Servidores MCP", "claude", "mcp"),
         [".cursor"] = T("Cursor", "cursor"),
         [".codex"] = T("Codex CLI", "codex"),
         [".gemini"] = T("Gemini CLI", "gemini"),
-        [".continue"] = T("Continue (extensão do VS Code)", "code", "continue"),
+        [".continue"] = T(L.T("Continue (extensão do VS Code)"), "code", "continue"),
         [".ollama"] = T("Ollama", "ollama"),
         [".lmstudio"] = T("LM Studio", "lmstudio"),
         // Editores
-        [".vscode"] = T("Visual Studio Code (extensões)", "code", "visualstudiocode"),
+        [".vscode"] = T(L.T("Visual Studio Code (extensões)"), "code", "visualstudiocode"),
         [".vscode-insiders"] = T("VS Code Insiders", "codeinsiders"),
-        [".vscode-server"] = T("VS Code Server (WSL/remoto)", "code", "wsl"),
+        [".vscode-server"] = T(L.T("VS Code Server (WSL/remoto)"), "code", "wsl"),
         [".vs"] = T("Visual Studio", "devenv", "visualstudio"),
         [".idea"] = T("JetBrains IDE", "idea", "pycharm", "rider", "webstorm"),
         // Node / JavaScript
@@ -73,7 +73,7 @@ public static class KnownFolders
         [".pylint.d"] = C("Pylint (Python)", "pylint", "python"),
         // .NET / Java / Rust / Go / Android
         [".nuget"] = T("NuGet / .NET", "dotnet", "nuget"),
-        [".dotnet"] = T("Ferramentas .NET", "dotnet"),
+        [".dotnet"] = T(L.T("Ferramentas .NET"), "dotnet"),
         [".templateengine"] = C(".NET (templates)", "dotnet"),
         [".gradle"] = T("Gradle (Java/Android)", "gradle", "java"),
         [".m2"] = T("Maven (Java)", "mvn", "maven", "java"),
@@ -83,30 +83,30 @@ public static class KnownFolders
         [".docker"] = T("Docker", "docker", "dockerdesktop"),
         [".minikube"] = T("Minikube", "minikube"),
         // Segredos: nunca sugerir
-        [".ssh"] = S("Chaves SSH — nunca apagar sem ter certeza"),
-        [".gnupg"] = S("Chaves GPG — nunca apagar sem ter certeza"),
-        [".aws"] = S("Credenciais da AWS"),
-        [".azure"] = S("Credenciais do Azure"),
-        [".kube"] = S("Configuração/credenciais do Kubernetes"),
+        [".ssh"] = S(L.T("Chaves SSH — nunca apagar sem ter certeza")),
+        [".gnupg"] = S(L.T("Chaves GPG — nunca apagar sem ter certeza")),
+        [".aws"] = S(L.T("Credenciais da AWS")),
+        [".azure"] = S(L.T("Credenciais do Azure")),
+        [".kube"] = S(L.T("Configuração/credenciais do Kubernetes")),
         // Compartilhadas
-        [".config"] = Sh("Configurações de várias ferramentas (estilo Linux)"),
-        [".cache"] = Sh("Cache de várias ferramentas (estilo Linux)"),
-        [".local"] = Sh("Dados de várias ferramentas (uv, pipx…)"),
+        [".config"] = Sh(L.T("Configurações de várias ferramentas (estilo Linux)")),
+        [".cache"] = Sh(L.T("Cache de várias ferramentas (estilo Linux)")),
+        [".local"] = Sh(L.T("Dados de várias ferramentas (uv, pipx…)")),
         [".wsl"] = Sh("Windows Subsystem for Linux"),
     };
 
     /// <summary>Pastas pessoais do Windows e algumas conhecidas (comparação sem acento/símbolos).</summary>
     private static readonly Dictionary<string, KnownFolder> Plain = new()
     {
-        ["desktop"] = P("Pasta pessoal do Windows"), ["areadetrabalho"] = P("Pasta pessoal do Windows"),
-        ["documents"] = P("Pasta pessoal do Windows"), ["documentos"] = P("Pasta pessoal do Windows"),
-        ["downloads"] = P("Pasta pessoal do Windows"), ["pictures"] = P("Pasta pessoal do Windows"), ["imagens"] = P("Pasta pessoal do Windows"),
-        ["music"] = P("Pasta pessoal do Windows"), ["musicas"] = P("Pasta pessoal do Windows"),
-        ["videos"] = P("Pasta pessoal do Windows"), ["onedrive"] = P("Pasta pessoal do Windows (nuvem)"),
-        ["savedgames"] = P("Pasta pessoal do Windows (jogos salvos)"), ["jogossalvos"] = P("Pasta pessoal do Windows (jogos salvos)"),
-        ["links"] = P("Pasta pessoal do Windows"), ["contacts"] = P("Pasta pessoal do Windows"), ["favorites"] = P("Pasta pessoal do Windows"),
-        ["favoritos"] = P("Pasta pessoal do Windows"), ["searches"] = P("Pasta pessoal do Windows"), ["3dobjects"] = P("Pasta pessoal do Windows"),
-        ["appdata"] = P("Dados de programas (AppData)"),
+        ["desktop"] = P(L.T("Pasta pessoal do Windows")), ["areadetrabalho"] = P(L.T("Pasta pessoal do Windows")),
+        ["documents"] = P(L.T("Pasta pessoal do Windows")), ["documentos"] = P(L.T("Pasta pessoal do Windows")),
+        ["downloads"] = P(L.T("Pasta pessoal do Windows")), ["pictures"] = P(L.T("Pasta pessoal do Windows")), ["imagens"] = P(L.T("Pasta pessoal do Windows")),
+        ["music"] = P(L.T("Pasta pessoal do Windows")), ["musicas"] = P(L.T("Pasta pessoal do Windows")),
+        ["videos"] = P(L.T("Pasta pessoal do Windows")), ["onedrive"] = P(L.T("Pasta pessoal do Windows (nuvem)")),
+        ["savedgames"] = P(L.T("Pasta pessoal do Windows (jogos salvos)")), ["jogossalvos"] = P(L.T("Pasta pessoal do Windows (jogos salvos)")),
+        ["links"] = P(L.T("Pasta pessoal do Windows")), ["contacts"] = P(L.T("Pasta pessoal do Windows")), ["favorites"] = P(L.T("Pasta pessoal do Windows")),
+        ["favoritos"] = P(L.T("Pasta pessoal do Windows")), ["searches"] = P(L.T("Pasta pessoal do Windows")), ["3dobjects"] = P(L.T("Pasta pessoal do Windows")),
+        ["appdata"] = P(L.T("Dados de programas (AppData)")),
         ["npm"] = T("npm (Node.js)", "npm", "node"),
         ["nuget"] = T("NuGet / .NET", "dotnet", "nuget"),
         ["pip"] = C("pip (Python)", "pip", "python"),
@@ -118,16 +118,16 @@ public static class KnownFolders
         [".claude.json"] = T("Claude Code", "claude", "claudecode"),
         [".gitconfig"] = T("Git", "git"),
         [".gitignore_global"] = T("Git", "git"),
-        [".git-credentials"] = new("Credenciais do Git — nunca sugerir", KnownKind.Secret, Array.Empty<string>()),
+        [".git-credentials"] = new(L.T("Credenciais do Git — nunca sugerir"), KnownKind.Secret, Array.Empty<string>()),
         [".npmrc"] = T("npm (Node.js)", "npm", "node"),
         [".yarnrc"] = T("Yarn", "yarn"),
         [".condarc"] = T("Conda", "conda", "anaconda", "miniconda"),
         [".wslconfig"] = T("WSL", "wsl"),
-        [".bash_history"] = Sh("Histórico do terminal (bash)"), [".bashrc"] = Sh("Configuração do terminal (bash)"),
-        [".bash_profile"] = Sh("Configuração do terminal (bash)"), [".profile"] = Sh("Configuração do terminal"),
-        [".zshrc"] = Sh("Configuração do terminal (zsh)"), [".viminfo"] = Sh("Histórico do Vim"), [".lesshst"] = Sh("Histórico do less"),
-        [".python_history"] = Sh("Histórico do Python"), [".node_repl_history"] = Sh("Histórico do Node.js"), [".sqlite_history"] = Sh("Histórico do SQLite"),
-        [".psql_history"] = Sh("Histórico do PostgreSQL"), [".mysql_history"] = Sh("Histórico do MySQL"),
+        [".bash_history"] = Sh(L.T("Histórico do terminal (bash)")), [".bashrc"] = Sh(L.T("Configuração do terminal (bash)")),
+        [".bash_profile"] = Sh(L.T("Configuração do terminal (bash)")), [".profile"] = Sh(L.T("Configuração do terminal")),
+        [".zshrc"] = Sh(L.T("Configuração do terminal (zsh)")), [".viminfo"] = Sh(L.T("Histórico do Vim")), [".lesshst"] = Sh(L.T("Histórico do less")),
+        [".python_history"] = Sh(L.T("Histórico do Python")), [".node_repl_history"] = Sh(L.T("Histórico do Node.js")), [".sqlite_history"] = Sh(L.T("Histórico do SQLite")),
+        [".psql_history"] = Sh(L.T("Histórico do PostgreSQL")), [".mysql_history"] = Sh(L.T("Histórico do MySQL")),
     };
 
     public static KnownFolder? LookupFile(string fileName)
@@ -135,7 +135,7 @@ public static class KnownFolders
         if (string.IsNullOrWhiteSpace(fileName)) return null;
         if (FilesMap.TryGetValue(fileName.Trim(), out var f)) return f;
         // Cópias de segurança da configuração do Claude Code (.claude.json.backup, .claude.json.corrupted.1700…)
-        if (fileName.StartsWith(".claude.json.", StringComparison.OrdinalIgnoreCase)) return C("Claude Code (cópia da configuração)", "claude", "claudecode");
+        if (fileName.StartsWith(".claude.json.", StringComparison.OrdinalIgnoreCase)) return C(L.T("Claude Code (cópia da configuração)"), "claude", "claudecode");
         return null;
     }
 
@@ -162,22 +162,22 @@ public static class KnownFolders
     /// <summary>Pastas que o próprio Windows cria no perfil/ProgramData (nome compacto → motivo).</summary>
     private static readonly Dictionary<string, string> WindowsDirs = new()
     {
-        ["comms"] = "Comunicação do Windows (Mail/Calendário)",
-        ["connecteddevicesplatform"] = "Plataforma de dispositivos conectados do Windows",
-        ["crashdumps"] = "Relatórios de travamento do Windows",
-        ["d3dscache"] = "Cache de shaders do DirectX (Windows)",
-        ["publishers"] = "Dados de editores de apps do Windows",
-        ["virtualstore"] = "Redirecionamento de arquivos do Windows (UAC)",
-        ["toastnotificationmanagercompat"] = "Notificações do Windows",
-        ["packages"] = "Aplicativos da Microsoft Store",
+        ["comms"] = L.T("Comunicação do Windows (Mail/Calendário)"),
+        ["connecteddevicesplatform"] = L.T("Plataforma de dispositivos conectados do Windows"),
+        ["crashdumps"] = L.T("Relatórios de travamento do Windows"),
+        ["d3dscache"] = L.T("Cache de shaders do DirectX (Windows)"),
+        ["publishers"] = L.T("Dados de editores de apps do Windows"),
+        ["virtualstore"] = L.T("Redirecionamento de arquivos do Windows (UAC)"),
+        ["toastnotificationmanagercompat"] = L.T("Notificações do Windows"),
+        ["packages"] = L.T("Aplicativos da Microsoft Store"),
         ["softwaredistribution"] = "Windows Update",
-        ["usoprivate"] = "Windows Update (orquestrador)",
-        ["usoshared"] = "Windows Update (orquestrador)",
-        ["whesvc"] = "Serviço de saúde do Windows",
-        ["packagecache"] = "Cache de instaladores — necessário para desinstalar/reparar programas",
-        ["peruser"] = "Dados do Windows por usuário",
-        ["temporaryinternetfiles"] = "Cache do Windows (Internet)",
-        ["applicationdata"] = "Atalho de compatibilidade do Windows",
+        ["usoprivate"] = L.T("Windows Update (orquestrador)"),
+        ["usoshared"] = L.T("Windows Update (orquestrador)"),
+        ["whesvc"] = L.T("Serviço de saúde do Windows"),
+        ["packagecache"] = L.T("Cache de instaladores — necessário para desinstalar/reparar programas"),
+        ["peruser"] = L.T("Dados do Windows por usuário"),
+        ["temporaryinternetfiles"] = L.T("Cache do Windows (Internet)"),
+        ["applicationdata"] = L.T("Atalho de compatibilidade do Windows"),
     };
 
     private static readonly HashSet<string> WindowsFiles = new(StringComparer.OrdinalIgnoreCase)
@@ -188,10 +188,10 @@ public static class KnownFolders
     /// <summary>Pasta/arquivo do Windows? Devolve o motivo, ou null.</summary>
     public static string? WindowsItem(string name, bool isFile)
     {
-        if (isFile) return WindowsFiles.Contains(name) ? "Arquivo do Windows" : null;
+        if (isFile) return WindowsFiles.Contains(name) ? L.T("Arquivo do Windows") : null;
         var c = TextNorm.Compact(name);
         if (WindowsDirs.TryGetValue(c, out var why)) return why;
-        if (name.StartsWith("regid.", StringComparison.OrdinalIgnoreCase)) return "Etiqueta de software do Windows (SWID)";
+        if (name.StartsWith("regid.", StringComparison.OrdinalIgnoreCase)) return L.T("Etiqueta de software do Windows (SWID)");
         return null;
     }
 

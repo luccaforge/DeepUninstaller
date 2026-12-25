@@ -23,6 +23,9 @@ public enum BlockKind
 /// <summary>Uma mudança feita no sistema, com o que havia antes para poder desfazer.</summary>
 public sealed class BlockChange
 {
+    /// <summary>Lido pelos leitores de tela.</summary>
+    public override string ToString() => $"{Title}, {StatusLabel}";
+
     public BlockKind Kind { get; set; }
     /// <summary>O que foi feito, em português, para mostrar na tela.</summary>
     public string Title { get; set; } = "";
@@ -41,22 +44,27 @@ public sealed class BlockChange
     public bool PrevUseFilter { get; set; }
 
     public bool Applied { get; set; }
+    /// <summary>Gravado ANTES de mexer no Windows (journal). Se continuar ligado, o programa caiu no meio desta mudança.</summary>
+    public bool Pending { get; set; }
     public string? Error { get; set; }
 
     [JsonIgnore] public bool StillApplied { get; set; } = true;
     [JsonIgnore] public string KindLabel => Kind switch
     {
-        BlockKind.RegistryValue => "Registro",
-        BlockKind.Service => "Serviço",
-        BlockKind.ScheduledTask => "Tarefa agendada",
-        _ => "Bloqueio total",
+        BlockKind.RegistryValue => L.T("Registro"),
+        BlockKind.Service => L.T("Serviço"),
+        BlockKind.ScheduledTask => L.T("Tarefa agendada"),
+        _ => L.T("Bloqueio total"),
     };
-    [JsonIgnore] public string StatusLabel => Error != null ? "falhou" : !Applied ? "não aplicado" : StillApplied ? "ativo" : "desfeito pelo programa";
+    [JsonIgnore] public string StatusLabel => Error != null ? L.T("falhou") : Pending ? L.T("interrompido") : !Applied ? L.T("não aplicado") : StillApplied ? L.T("ativo") : L.T("desfeito pelo programa");
 }
 
 /// <summary>Um processo na quarentena de processos: tudo o que foi mudado para ele não reabrir.</summary>
 public sealed class BlockedProcess
 {
+    /// <summary>Lido pelos leitores de tela.</summary>
+    public override string ToString() => $"{Name}, {StateLabel}";
+
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string Name { get; set; } = "";
     public string ExeName { get; set; } = "";
@@ -72,13 +80,13 @@ public sealed class BlockedProcess
     public bool Strong { get; set; }
 
     [JsonIgnore] public bool Running { get; set; }
-    [JsonIgnore] public string CreatedLabel => BlockedUtc.ToLocalTime().ToString("dd/MM/yyyy HH:mm");
+    [JsonIgnore] public string CreatedLabel => BlockedUtc.ToLocalTime().ToString(L.DateTime);
     [JsonIgnore] public string MemoryLabel => MemoryAtBlock > 0 ? Format.Bytes(MemoryAtBlock) : "";
     [JsonIgnore] public bool Undone => Changes.Any(c => c.Applied && !c.StillApplied);
     [JsonIgnore] public string StateLabel =>
-        Running ? "ainda está rodando — o bloqueio não segurou" :
-        Undone ? "o programa desfez parte do bloqueio" :
-        $"{Changes.Count(c => c.Applied)} mudança(s) ativa(s){(Strong ? " • bloqueio forte" : "")}";
+        Running ? L.T("ainda está rodando — o bloqueio não segurou") :
+        Undone ? L.T("o programa desfez parte do bloqueio") :
+        L.F($"{Changes.Count(c => c.Applied)} mudança(s) ativa(s){(Strong ? L.T(" • bloqueio forte") : "")}");
 }
 
 /// <summary>O que será feito para um processo não reabrir (ainda não aplicado).</summary>
@@ -127,37 +135,37 @@ public static class ProcessBlocker
     {
         ["searchhost.exe"] = new[]
         {
-            (@"HKCU\Software\Microsoft\Windows\CurrentVersion\Search", "BingSearchEnabled", 0, "Pesquisa do Windows: desligar resultados da web (Bing)"),
-            (@"HKCU\Software\Policies\Microsoft\Windows\Explorer", "DisableSearchBoxSuggestions", 1, "Pesquisa do Windows: desligar sugestões da web"),
-            (@"HKCU\Software\Microsoft\Windows\CurrentVersion\SearchSettings", "IsDynamicSearchBoxEnabled", 0, "Pesquisa do Windows: desligar destaques da pesquisa"),
+            (@"HKCU\Software\Microsoft\Windows\CurrentVersion\Search", "BingSearchEnabled", 0, L.T("Pesquisa do Windows: desligar resultados da web (Bing)")),
+            (@"HKCU\Software\Policies\Microsoft\Windows\Explorer", "DisableSearchBoxSuggestions", 1, L.T("Pesquisa do Windows: desligar sugestões da web")),
+            (@"HKCU\Software\Microsoft\Windows\CurrentVersion\SearchSettings", "IsDynamicSearchBoxEnabled", 0, L.T("Pesquisa do Windows: desligar destaques da pesquisa")),
         },
         ["widgets.exe"] = new[]
         {
-            (@"HKLM\SOFTWARE\Policies\Microsoft\Dsh", "AllowNewsAndInterests", 0, "Desligar o painel de Widgets"),
+            (@"HKLM\SOFTWARE\Policies\Microsoft\Dsh", "AllowNewsAndInterests", 0, L.T("Desligar o painel de Widgets")),
         },
         ["widgetservice.exe"] = new[]
         {
-            (@"HKLM\SOFTWARE\Policies\Microsoft\Dsh", "AllowNewsAndInterests", 0, "Desligar o painel de Widgets"),
+            (@"HKLM\SOFTWARE\Policies\Microsoft\Dsh", "AllowNewsAndInterests", 0, L.T("Desligar o painel de Widgets")),
         },
         ["msedge.exe"] = new[]
         {
-            (@"HKLM\SOFTWARE\Policies\Microsoft\Edge", "BackgroundModeEnabled", 0, "Edge: não continuar rodando depois de fechado"),
-            (@"HKLM\SOFTWARE\Policies\Microsoft\Edge", "StartupBoostEnabled", 0, "Edge: desligar a inicialização acelerada"),
+            (@"HKLM\SOFTWARE\Policies\Microsoft\Edge", "BackgroundModeEnabled", 0, L.T("Edge: não continuar rodando depois de fechado")),
+            (@"HKLM\SOFTWARE\Policies\Microsoft\Edge", "StartupBoostEnabled", 0, L.T("Edge: desligar a inicialização acelerada")),
         },
         ["gamebar.exe"] = new[]
         {
-            (@"HKCU\System\GameConfigStore", "GameDVR_Enabled", 0, "Xbox Game Bar: desligar a gravação em segundo plano"),
-            (@"HKCU\Software\Microsoft\Windows\CurrentVersion\GameDVR", "AppCaptureEnabled", 0, "Xbox Game Bar: desligar a captura de jogos"),
+            (@"HKCU\System\GameConfigStore", "GameDVR_Enabled", 0, L.T("Xbox Game Bar: desligar a gravação em segundo plano")),
+            (@"HKCU\Software\Microsoft\Windows\CurrentVersion\GameDVR", "AppCaptureEnabled", 0, L.T("Xbox Game Bar: desligar a captura de jogos")),
         },
         ["gamebarftserver.exe"] = new[]
         {
-            (@"HKCU\System\GameConfigStore", "GameDVR_Enabled", 0, "Xbox Game Bar: desligar a gravação em segundo plano"),
-            (@"HKCU\Software\Microsoft\Windows\CurrentVersion\GameDVR", "AppCaptureEnabled", 0, "Xbox Game Bar: desligar a captura de jogos"),
+            (@"HKCU\System\GameConfigStore", "GameDVR_Enabled", 0, L.T("Xbox Game Bar: desligar a gravação em segundo plano")),
+            (@"HKCU\Software\Microsoft\Windows\CurrentVersion\GameDVR", "AppCaptureEnabled", 0, L.T("Xbox Game Bar: desligar a captura de jogos")),
         },
         ["gamebarpresencewriter.exe"] = new[]
         {
-            (@"HKCU\System\GameConfigStore", "GameDVR_Enabled", 0, "Xbox Game Bar: desligar a gravação em segundo plano"),
-            (@"HKCU\Software\Microsoft\Windows\CurrentVersion\GameDVR", "AppCaptureEnabled", 0, "Xbox Game Bar: desligar a captura de jogos"),
+            (@"HKCU\System\GameConfigStore", "GameDVR_Enabled", 0, L.T("Xbox Game Bar: desligar a gravação em segundo plano")),
+            (@"HKCU\Software\Microsoft\Windows\CurrentVersion\GameDVR", "AppCaptureEnabled", 0, L.T("Xbox Game Bar: desligar a captura de jogos")),
         },
     };
 
@@ -169,9 +177,9 @@ public static class ProcessBlocker
     {
         ["searchhost.exe"] = (new[]
         {
-            (@"HKLM\SOFTWARE\Policies\Microsoft\Windows\Windows Search", "DisableSearch", 1, "Política do Windows: desativar a Pesquisa (menu Iniciar e barra de tarefas)"),
-            (@"HKCU\Software\Microsoft\Windows\CurrentVersion\Search", "SearchboxTaskbarMode", 0, "Esconder a busca da barra de tarefas"),
-        }, "A busca do menu Iniciar e da barra de tarefas deixa de funcionar até você restaurar. O menu Iniciar continua abrindo e mostrando seus apps; o Explorador de Arquivos continua buscando normalmente."),
+            (@"HKLM\SOFTWARE\Policies\Microsoft\Windows\Windows Search", "DisableSearch", 1, L.T("Política do Windows: desativar a Pesquisa (menu Iniciar e barra de tarefas)")),
+            (@"HKCU\Software\Microsoft\Windows\CurrentVersion\Search", "SearchboxTaskbarMode", 0, L.T("Esconder a busca da barra de tarefas")),
+        }, L.T("A busca do menu Iniciar e da barra de tarefas deixa de funcionar até você restaurar. O menu Iniciar continua abrindo e mostrando seus apps; o Explorador de Arquivos continua buscando normalmente.")),
     };
 
     // ================= Bloqueio forte =================
@@ -194,7 +202,7 @@ public static class ProcessBlocker
             var path = RunningPaths(exe!).FirstOrDefault() ?? WellKnownPath(exe!);
             if (path != null)
             {
-                Add(new BlockChange { Kind = BlockKind.ImageBlock, Target = path, Title = $"Bloqueio total: impedir que {Path.GetFileName(path)} abra (só deste caminho)" });
+                Add(new BlockChange { Kind = BlockKind.ImageBlock, Target = path, Title = L.F($"Bloqueio total: impedir que {Path.GetFileName(path)} abra (só deste caminho)") });
                 plan.KillPaths.Add(path);
             }
             plan.Notes.Add(strong.warning);
@@ -202,13 +210,13 @@ public static class ProcessBlocker
 
         if (plan.Changes.Count == 0 && rec.ExePath != null && CanImageBlockPath(rec.ExePath))
         {
-            Add(new BlockChange { Kind = BlockKind.ImageBlock, Target = rec.ExePath, Title = $"Bloqueio total: impedir que {Path.GetFileName(rec.ExePath)} abra (só deste caminho)" });
+            Add(new BlockChange { Kind = BlockKind.ImageBlock, Target = rec.ExePath, Title = L.F($"Bloqueio total: impedir que {Path.GetFileName(rec.ExePath)} abra (só deste caminho)") });
             plan.KillPaths.Add(rec.ExePath);
-            plan.Notes.Add("O programa não abre mais, nem se você abrir à mão, até restaurar em “Processos bloqueados”.");
+            plan.Notes.Add(L.T("O programa não abre mais, nem se você abrir à mão, até restaurar em “Processos bloqueados”."));
         }
         if (rec.ExePath != null && !plan.KillPaths.Contains(rec.ExePath, StringComparer.OrdinalIgnoreCase) && plan.WatchParent == null) plan.KillPaths.Add(rec.ExePath);
         if (plan.Changes.Count == 0)
-            plan.Notes.Add($"Não há bloqueio mais forte seguro para {rec.Name}: o executável é do Windows ou é usado por vários programas, e não conheço quem o reabre.");
+            plan.Notes.Add(L.F($"Não há bloqueio mais forte seguro para {rec.Name}: o executável é do Windows ou é usado por vários programas, e não conheço quem o reabre."));
         return plan;
     }
 
@@ -331,7 +339,7 @@ public static class ProcessBlocker
             // Executável compartilhado (WebView2): só conta como "reabriu" se for de novo o mesmo dono.
             WatchParent = NeverImageBlock.Contains(g.ExeName) ? g.Parent?.ExeName : null,
         };
-        if (!g.CanClose) { plan.Notes.Add("Este processo é essencial do Windows (ou é o próprio DeepUninstaller) e não pode ser bloqueado."); return plan; }
+        if (!g.CanClose) { plan.Notes.Add(L.T("Este processo é essencial do Windows (ou é o próprio DeepUninstaller) e não pode ser bloqueado.")); return plan; }
 
         var seenTargets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         void Add(BlockChange c) { if (seenTargets.Add($"{c.Kind}|{c.Target}|{c.ValueName}")) plan.Changes.Add(c); }
@@ -360,7 +368,7 @@ public static class ProcessBlocker
             var before = plan.Changes.Count;
             AddMechanisms(p.ExePath, p.Services.Select(s => s.Name), startup, services, tasks, Add, plan.Notes, p.Name,
                 allowServices: !(p.Company?.Contains("Microsoft", StringComparison.OrdinalIgnoreCase) ?? false));
-            if (plan.Changes.Count > before) plan.Notes.Add($"É aberto por {p.Name}; ele também deixa de iniciar sozinho.");
+            if (plan.Changes.Count > before) plan.Notes.Add(L.F($"É aberto por {p.Name}; ele também deixa de iniciar sozinho."));
         }
 
         // 3) Nada encontrado: último recurso, bloquear o executável daquele caminho.
@@ -369,14 +377,14 @@ public static class ProcessBlocker
             Add(new BlockChange
             {
                 Kind = BlockKind.ImageBlock, Target = g.ExePath!,
-                Title = $"Bloqueio total: impedir que {Path.GetFileName(g.ExePath)} abra (só deste caminho)",
+                Title = L.F($"Bloqueio total: impedir que {Path.GetFileName(g.ExePath)} abra (só deste caminho)"),
             });
-            plan.Notes.Add("Não achei inicialização, serviço nem tarefa que o reabra; ele é reaberto por dentro de outro programa. " +
-                           "O bloqueio total impede o executável de abrir, até mesmo se você abrir à mão, até restaurar na quarentena.");
+            plan.Notes.Add(L.T("Não achei inicialização, serviço nem tarefa que o reabra; ele é reaberto por dentro de outro programa. ") +
+                           L.T("O bloqueio total impede o executável de abrir, até mesmo se você abrir à mão, até restaurar na quarentena."));
         }
         if (plan.Changes.Count == 0)
-            plan.Notes.Add("Não encontrei nenhuma configuração do Windows que o reabra. Também não é seguro bloqueá-lo de vez: " +
-                           "ele é do Windows ou da Microsoft, é um motor usado por vários programas, ou o caminho dele não pôde ser lido.");
+            plan.Notes.Add(L.T("Não encontrei nenhuma configuração do Windows que o reabra. Também não é seguro bloqueá-lo de vez: ") +
+                           L.T("ele é do Windows ou da Microsoft, é um motor usado por vários programas, ou o caminho dele não pôde ser lido."));
         return plan;
     }
 
@@ -397,7 +405,7 @@ public static class ProcessBlocker
     private static void AddMechanisms(string? exe, IEnumerable<string> ownServices, List<StartupSource> startup, List<SvcSource> services,
         List<TaskSource> tasks, Action<BlockChange> add, List<string> notes, string? via, bool allowServices, List<string>? sharedCmdLines = null)
     {
-        var suffix = via != null ? $" (abre {via})" : "";
+        var suffix = via != null ? L.F($" (abre {via})") : "";
         bool Match(string? srcExe, string? srcArgs) =>
             exe != null && SamePath(srcExe, exe) && (sharedCmdLines == null || ArgsMatch(srcArgs, sharedCmdLines));
         if (exe != null)
@@ -406,10 +414,10 @@ public static class ProcessBlocker
                 add(new BlockChange
                 {
                     Kind = BlockKind.RegistryValue, Target = s.ApprovedKey, ValueName = s.Name, ValueKind = "Binary",
-                    NewData = DisabledStamp(), Title = $"Não iniciar com o Windows: {s.Name} ({s.Where}){suffix}",
+                    NewData = DisabledStamp(), Title = L.F($"Não iniciar com o Windows: {s.Name} ({s.Where}){suffix}"),
                 });
             foreach (var t in tasks.Where(t => Match(t.Exe, t.Args)))
-                add(new BlockChange { Kind = BlockKind.ScheduledTask, Target = t.Path, Title = $"Desativar a tarefa agendada {t.Path}{suffix}" });
+                add(new BlockChange { Kind = BlockKind.ScheduledTask, Target = t.Path, Title = L.F($"Desativar a tarefa agendada {t.Path}{suffix}") });
         }
         if (!allowServices) return;
         var names = new HashSet<string>(ownServices, StringComparer.OrdinalIgnoreCase);
@@ -422,7 +430,7 @@ public static class ProcessBlocker
             add(new BlockChange
             {
                 Kind = BlockKind.Service, Target = s.Name,
-                Title = $"Serviço {s.Display}: passar de {(s.Start == 2 ? "automático" : "manual")} para desativado{suffix}",
+                Title = L.F($"Serviço {s.Display}: passar de {(s.Start == 2 ? L.T("automático") : "manual")} para desativado{suffix}"),
             });
         }
     }
@@ -453,8 +461,8 @@ public static class ProcessBlocker
         var family = PackageFamily(exe);
         if (family == null) return;
         var key = $@"HKCU\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications\{family}";
-        add(new BlockChange { Kind = BlockKind.RegistryValue, Target = key, ValueName = "Disabled", ValueKind = "DWord", NewData = "1", Title = $"{name}: não rodar em segundo plano (app da Loja)" });
-        add(new BlockChange { Kind = BlockKind.RegistryValue, Target = key, ValueName = "DisabledByUser", ValueKind = "DWord", NewData = "1", Title = $"{name}: marcar como desligado pelo usuário" });
+        add(new BlockChange { Kind = BlockKind.RegistryValue, Target = key, ValueName = "Disabled", ValueKind = "DWord", NewData = "1", Title = L.F($"{name}: não rodar em segundo plano (app da Loja)") });
+        add(new BlockChange { Kind = BlockKind.RegistryValue, Target = key, ValueName = "DisabledByUser", ValueKind = "DWord", NewData = "1", Title = L.F($"{name}: marcar como desligado pelo usuário") });
     }
 
     /// <summary>"...\WindowsApps\Nome_1.2.3.0_x64__8wekyb3d8bbwe\app.exe" → "Nome_8wekyb3d8bbwe".</summary>
@@ -468,7 +476,7 @@ public static class ProcessBlocker
     private static void AddTweaks(string exeName, Action<BlockChange> add, List<string> notes)
     {
         if (!KnownTweaks.TryGetValue(exeName, out var tweaks)) return;
-        const string note = "Ajustes do Windows reduzem o uso em segundo plano, mas o Windows ainda pode abrir o processo quando você usar o recurso.";
+        var note = L.T("Ajustes do Windows reduzem o uso em segundo plano, mas o Windows ainda pode abrir o processo quando você usar o recurso.");
         if (!notes.Contains(note)) notes.Add(note);
         foreach (var (key, value, data, title) in tweaks)
             add(new BlockChange { Kind = BlockKind.RegistryValue, Target = key, ValueName = value, ValueKind = "DWord", NewData = data.ToString(), Title = title });
@@ -486,17 +494,78 @@ public static class ProcessBlocker
         rec.WatchExe ??= plan.WatchExe;
         rec.WatchParent ??= plan.WatchParent;
         if (plan.Strong) rec.Strong = true;
-        foreach (var c in plan.Changes)
+        // Journal: cada mudança é gravada, com o estado anterior, ANTES de ser feita. Se o PC desligar no meio, tudo o que
+        // foi mudado continua na lista e pode ser desfeito.
+        InProgress.TryAdd(rec.Id, true);
+        try
         {
-            try { ApplyOne(c); c.Applied = true; c.Error = null; }
-            catch (Exception ex) { c.Applied = false; c.Error = ex.Message; }
-            rec.Changes.Add(c);
+            foreach (var c in plan.Changes)
+            {
+                rec.Changes.Add(c);
+                try
+                {
+                    Capture(c);
+                    c.Pending = true;
+                    Update(rec);
+                    ApplyOne(c);
+                    c.Applied = true; c.Error = null;
+                }
+                catch (Exception ex)
+                {
+                    c.Error = ex.Message;
+                    // Falhou, mas chegou a mudar algo? Então continua restaurável.
+                    c.Applied = c.Pending && c.Kind != BlockKind.Service && WasChanged(c);
+                }
+                c.Pending = false;
+                Update(rec);
+            }
         }
+        finally { InProgress.TryRemove(rec.Id, out _); }
         // Serviços desativados também são parados agora (o Windows não reinicia um serviço parado de propósito).
         foreach (var c in plan.Changes.Where(c => c.Kind == BlockKind.Service && c.Applied)) ProcUtil.Run("sc.exe", $"stop \"{c.Target}\"", 15000);
         if (plan.Changes.Any(c => c.Applied)) KillPaths(plan.KillPaths);
-        if (plan.Extends != null || rec.Changes.Any(c => c.Applied)) Update(rec);
+        // Nada deu certo num bloqueio novo: não deixa um registro vazio na lista.
+        if (plan.Extends == null && !rec.Changes.Any(c => c.Applied)) Forget(rec);
         return rec;
+    }
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> InProgress = new();
+
+    /// <summary>A mudança pendente chegou a ser feita? (o novo valor está lá e não era o que já havia)</summary>
+    private static bool WasChanged(BlockChange c) => c.Kind switch
+    {
+        BlockKind.Service => ReadDword(ServiceKey(c.Target), "Start") == 4 && c.PrevStart != "disabled",
+        BlockKind.ScheduledTask => File.Exists(TaskFile(c.Target)) && IsApplied(c),
+        BlockKind.RegistryValue => IsApplied(c) && !(c.PrevExists && c.PrevData == c.NewData),
+        _ => IsApplied(c),
+    };
+
+    /// <summary>Confere bloqueios interrompidos no meio (queda de energia, travamento): o que foi mudado fica restaurável.</summary>
+    internal static bool Reconcile(List<BlockedProcess> all)
+    {
+        bool any = false;
+        foreach (var rec in all.Where(r => !InProgress.ContainsKey(r.Id)))
+            foreach (var c in rec.Changes.Where(c => c.Pending))
+            {
+                c.Applied = WasChanged(c);
+                c.Pending = false;
+                if (!c.Applied) c.Error = L.T("Interrompido antes de aplicar");
+                any = true;
+                Log.Warn($"Bloqueio de {rec.Name} tinha sido interrompido: {c.Title} ({(c.Applied ? "aplicado" : "não aplicado")})");
+            }
+        return any;
+    }
+
+    /// <summary>
+    /// Tira da lista SEM desfazer nada no Windows. Para bloqueios que não dá mais para restaurar (o programa foi removido, por exemplo).
+    /// </summary>
+    public static void Forget(BlockedProcess rec)
+    {
+        lock (FileGate)
+        {
+            var all = Load();
+            if (all.RemoveAll(r => r.Id == rec.Id) > 0) Save(all);
+        }
     }
 
     /// <summary>Aplica de novo o que o programa desfez (ex.: um atualizador religou o serviço).</summary>
@@ -506,10 +575,7 @@ public static class ProcessBlocker
         {
             try
             {
-                // Não perde o "antes" original: só reaplica o novo valor.
-                var prev = (c.PrevExists, c.PrevKind, c.PrevData, c.PrevStart, c.PrevUseFilter);
-                ApplyOne(c);
-                (c.PrevExists, c.PrevKind, c.PrevData, c.PrevStart, c.PrevUseFilter) = prev;
+                ApplyOne(c);   // o "antes" original (Capture) continua valendo
                 c.Error = null;
             }
             catch (Exception ex) { c.Error = ex.Message; }
@@ -521,9 +587,10 @@ public static class ProcessBlocker
     public static List<string> Restore(BlockedProcess rec)
     {
         var errors = new List<string>();
-        foreach (var c in Enumerable.Reverse(rec.Changes).Where(c => c.Applied))
+        foreach (var c in Enumerable.Reverse(rec.Changes).Where(c => c.Applied || c.Pending).ToList())
         {
-            try { RestoreOne(c); c.Applied = false; c.Error = null; }
+            c.Pending = false;
+            try { RestoreOne(c); c.Applied = false; c.Error = null; Update(rec); }
             catch (Exception ex) { c.Error = ex.Message; errors.Add($"{c.Title}: {ex.Message}"); }
         }
         lock (FileGate)
@@ -536,18 +603,45 @@ public static class ProcessBlocker
         return errors;
     }
 
+    private static string ServiceKey(string name) => $@"HKLM\SYSTEM\CurrentControlSet\Services\{name}";
+    private static string TaskFile(string path) => Path.Combine(KnownDirs.TasksDir, path.TrimStart('\\'));
+
+    /// <summary>Anota o estado atual, sem mudar nada (o que será gravado no journal).</summary>
+    private static void Capture(BlockChange c)
+    {
+        switch (c.Kind)
+        {
+            case BlockKind.RegistryValue:
+            {
+                using var k = RegUtil.Open(c.Target);
+                var v = k?.GetValue(c.ValueName, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
+                c.PrevExists = v != null;
+                if (v != null) { c.PrevKind = k!.GetValueKind(c.ValueName).ToString(); c.PrevData = Encode(v); }
+                break;
+            }
+            case BlockKind.Service:
+            {
+                var start = ReadDword(ServiceKey(c.Target), "Start");
+                c.PrevStart = start == 2 ? (ReadDword(ServiceKey(c.Target), "DelayedAutostart") == 1 ? "delayed-auto" : "auto") : start == 4 ? "disabled" : "demand";
+                break;
+            }
+            case BlockKind.ImageBlock:
+            {
+                // Um filtro por caminho: dois executáveis com o mesmo nome em pastas diferentes não se sobrescrevem.
+                c.ValueName ??= IfeoFilterKey(c.Target);
+                using var k = RegUtil.Open($@"{IfeoRoot}\{Path.GetFileName(c.Target)}");
+                c.PrevUseFilter = k?.GetValue("UseFilter") != null;
+                break;
+            }
+        }
+    }
+
     private static void ApplyOne(BlockChange c)
     {
         switch (c.Kind)
         {
             case BlockKind.RegistryValue:
             {
-                using (var k = RegUtil.Open(c.Target))
-                {
-                    var v = k?.GetValue(c.ValueName, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
-                    c.PrevExists = v != null;
-                    if (v != null) { c.PrevKind = k!.GetValueKind(c.ValueName).ToString(); c.PrevData = Encode(v); }
-                }
                 using var w = CreateKey(c.Target);
                 if (c.ValueKind == "Binary") w.SetValue(c.ValueName, Convert.FromHexString(c.NewData!), RegistryValueKind.Binary);
                 else w.SetValue(c.ValueName, int.Parse(c.NewData!), RegistryValueKind.DWord);
@@ -555,9 +649,6 @@ public static class ProcessBlocker
             }
             case BlockKind.Service:
             {
-                var key = $@"HKLM\SYSTEM\CurrentControlSet\Services\{c.Target}";
-                var start = ReadDword(key, "Start");
-                c.PrevStart = start == 2 ? (ReadDword(key, "DelayedAutostart") == 1 ? "delayed-auto" : "auto") : start == 3 ? "demand" : start == 4 ? "disabled" : "demand";
                 var (code, output) = ProcUtil.Run("sc.exe", $"config \"{c.Target}\" start= disabled", 15000);
                 if (code != 0) throw new InvalidOperationException(output.Trim());
                 break;
@@ -571,12 +662,10 @@ public static class ProcessBlocker
             case BlockKind.ImageBlock:
             {
                 var stub = Path.Combine(Environment.SystemDirectory, "systray.exe");   // sai na hora, sem janela
-                if (!File.Exists(stub)) throw new InvalidOperationException("systray.exe não encontrado no Windows.");
+                if (!File.Exists(stub)) throw new InvalidOperationException(L.T("systray.exe não encontrado no Windows."));
                 var exeKey = $@"{IfeoRoot}\{Path.GetFileName(c.Target)}";
-                // Um filtro por caminho: dois executáveis com o mesmo nome em pastas diferentes não se sobrescrevem.
                 c.ValueName ??= IfeoFilterKey(c.Target);
                 using var k = CreateKey(exeKey);
-                c.PrevUseFilter = k.GetValue("UseFilter") != null;
                 k.SetValue("UseFilter", 1, RegistryValueKind.DWord);
                 using var f = k.CreateSubKey(c.ValueName, true);
                 f.SetValue("FilterFullPath", c.Target, RegistryValueKind.String);
@@ -601,6 +690,7 @@ public static class ProcessBlocker
             }
             case BlockKind.Service:
             {
+                if (!RegUtil.Exists(ServiceKey(c.Target))) return;   // o serviço foi desinstalado: não há o que devolver
                 var (code, output) = ProcUtil.Run("sc.exe", $"config \"{c.Target}\" start= {c.PrevStart ?? "demand"}", 15000);
                 if (code != 0) throw new InvalidOperationException(output.Trim());
                 if (c.PrevStart is "auto" or "delayed-auto") ProcUtil.Run("sc.exe", $"start \"{c.Target}\"", 15000);
@@ -608,6 +698,7 @@ public static class ProcessBlocker
             }
             case BlockKind.ScheduledTask:
             {
+                if (!File.Exists(TaskFile(c.Target))) return;        // a tarefa foi apagada junto com o programa
                 var (code, output) = ProcUtil.Run("schtasks.exe", $"/Change /TN \"{c.Target}\" /Enable", 15000);
                 if (code != 0) throw new InvalidOperationException(output.Trim());
                 break;
@@ -699,7 +790,12 @@ public static class ProcessBlocker
     /// <summary>Lista a quarentena conferindo, item por item, se o bloqueio ainda está de pé.</summary>
     public static List<BlockedProcess> LoadWithStatus()
     {
-        var list = Load();
+        List<BlockedProcess> list;
+        lock (FileGate)
+        {
+            list = Load();
+            if (Reconcile(list)) Save(list);
+        }
         var live = LiveProcesses();
         foreach (var r in list)
         {
@@ -754,9 +850,9 @@ public static class ProcessBlocker
         var list = new List<StartupSource>();
         var runs = new (string run, string approved, string where)[]
         {
-            (@"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", $@"HKCU\{ApprovedRoot}\Run", "inicialização do usuário"),
-            (@"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Run", $@"HKLM\{ApprovedRoot}\Run", "inicialização de todos os usuários"),
-            (@"HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run", $@"HKLM\{ApprovedRoot}\Run32", "inicialização de todos os usuários"),
+            (@"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", $@"HKCU\{ApprovedRoot}\Run", L.T("inicialização do usuário")),
+            (@"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Run", $@"HKLM\{ApprovedRoot}\Run", L.T("inicialização de todos os usuários")),
+            (@"HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run", $@"HKLM\{ApprovedRoot}\Run32", L.T("inicialização de todos os usuários")),
         };
         foreach (var (run, approved, where) in runs)
         {
@@ -784,7 +880,7 @@ public static class ProcessBlocker
                 var name = Path.GetFileName(f);
                 if (name.Equals("desktop.ini", StringComparison.OrdinalIgnoreCase)) continue;
                 var exe = f.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) ? ShortcutTarget(f) : f.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? f : null;
-                list.Add(new StartupSource(name, exe, null, approved, "pasta Inicializar", IsApprovedDisabled(approved, name)));
+                list.Add(new StartupSource(name, exe, null, approved, L.T("pasta Inicializar"), IsApprovedDisabled(approved, name)));
             }
         }
         return list;
@@ -801,7 +897,7 @@ public static class ProcessBlocker
     }
 
     /// <summary>"03 00 00 00" + hora atual: o mesmo formato que o Gerenciador de Tarefas grava ao desabilitar.</summary>
-    private static string DisabledStamp()
+    internal static string DisabledStamp()
     {
         var bytes = new byte[12];
         bytes[0] = 3;
@@ -899,8 +995,8 @@ public static class ProcessBlocker
 
     private static RegistryKey CreateKey(string full)
     {
-        var s = RegUtil.Split(full) ?? throw new InvalidOperationException("Chave inválida: " + full);
-        return RegUtil.Create(full) ?? throw new InvalidOperationException("Não foi possível abrir " + full);
+        var s = RegUtil.Split(full) ?? throw new InvalidOperationException(L.T("Chave inválida: ") + full);
+        return RegUtil.Create(full) ?? throw new InvalidOperationException(L.T("Não foi possível abrir ") + full);
     }
 
     private static string Encode(object v) => v switch

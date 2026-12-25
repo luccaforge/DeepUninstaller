@@ -94,7 +94,7 @@ public sealed class ConfigIndex
             using var doc = JsonDocument.Parse(json, new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip });
             var strong = new List<string>();
             Collect(doc.RootElement, false, strong, 0);
-            foreach (var s in strong) Texts.Add(new ConfigText(s, source + " (servidor MCP/ferramenta)", Strong: true));
+            foreach (var s in strong) Texts.Add(new ConfigText(s, source + L.T(" (servidor MCP/ferramenta)"), Strong: true));
         }
         catch (Exception swallowed) { Log.Swallowed(swallowed); }
         if (json.Length <= 2_000_000) Texts.Add(new ConfigText(json.Replace(@"\\", @"\"), source, Strong: false));

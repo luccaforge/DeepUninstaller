@@ -180,9 +180,13 @@ public class SafetyRuleTests
     [Fact]
     public void OemOutputKeepsAccents()
     {
-        var (code, output) = ProcUtil.Run("cmd.exe", "/c echo ação");
+        // Só as letras que o codepage DESTE Windows consegue representar: o 437 (Windows em inglês, como o do CI) não tem "ã" nem "õ".
+        var enc = ProcUtil.OemEncoding;
+        var text = new string("çéáâêíóúãõ".Where(c => enc.GetString(enc.GetBytes(c.ToString())) == c.ToString()).ToArray());
+        Assert.StartsWith("çéá", text);   // existem no 437, no 850 e no 1252
+        var (code, output) = ProcUtil.Run("cmd.exe", "/c echo " + text);
         Assert.Equal(0, code);
-        Assert.Contains("ação", output);
+        Assert.Contains(text, output);
     }
 
     [Fact]
@@ -250,5 +254,19 @@ public class UserContextTests
             Assert.Equal(Environment.ExpandEnvironmentVariables(@"%APPDATA%\x"), UserContext.ExpandForUser(@"%APPDATA%\x"));
         }
         finally { UserContext.OverrideForTests(null); }
+    }
+}
+
+public class InstallWatcherQueryTests
+{
+    /// <summary>A consulta era recusada ainda na criação ("Parâmetro inválido"), então o aviso instantâneo nunca ligava.</summary>
+    [Fact]
+    public void StartQueryIsAcceptedByWmi()
+    {
+        var q = DeepUninstaller.Core.Monitor.InstallWatcher.StartQuery();
+        Assert.Equal("WQL", q.QueryLanguage);
+        Assert.StartsWith("SELECT", q.QueryString);
+        using var w = new System.Management.ManagementEventWatcher(q);
+        Assert.NotNull(w.Query);
     }
 }

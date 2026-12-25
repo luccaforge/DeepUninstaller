@@ -10,6 +10,7 @@
             </ResourceDictionary.MergedDictionaries>
             <BooleanToVisibilityConverter x:Key="BoolToVis"/>
             <c:NonEmptyToVisibilityConverter x:Key="NonEmptyToVis"/>
+            <c:ExeIconConverter x:Key="ExeIcon"/>
         </ResourceDictionary>
     </Application.Resources>
 </Application>

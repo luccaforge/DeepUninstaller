@@ -44,7 +44,7 @@ public partial class MainWindow
                 _procTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
                 _procTimer.Tick += async (_, _) =>
                 {
-                    if (WindowState == WindowState.Minimized || _procClosing) return;
+                    if (WindowState == WindowState.Minimized || !IsVisible || _procClosing) return;
                     await RefreshProcsAsync();
                 };
             }
@@ -83,7 +83,7 @@ public partial class MainWindow
         catch (Exception ex)
         {
             App.LogCrash(ex);
-            ProcStatus.Text = "Não consegui ler os processos: " + ex.Message;
+            ProcStatus.Text = L.T("Não consegui ler os processos: ") + ex.Message;
         }
         finally
         {
@@ -117,7 +117,7 @@ public partial class MainWindow
 
         // Cartão de memória
         var m = snap.Memory;
-        RamText.Text = $"{Format.Bytes(m.Used)} de {Format.Bytes(m.Total)} em uso";
+        RamText.Text = L.F($"{Format.Bytes(m.Used)} de {Format.Bytes(m.Total)} em uso");
         RamPercent.Text = $"{m.Percent}%";
         RamUsedCol.Width = new GridLength(Math.Max(m.Percent, 0.001), GridUnitType.Star);
         RamFreeCol.Width = new GridLength(Math.Max(100 - m.Percent, 0.001), GridUnitType.Star);
@@ -125,17 +125,17 @@ public partial class MainWindow
         var suggested = groups.Where(g => g.IsSuggested).ToList();
         long reclaimable = suggested.Sum(g => g.Memory);
         ProcSuggestText.Text = suggested.Count == 0
-            ? "Nada a sugerir agora: nenhum processo parece desperdício de RAM."
-            : $"{suggested.Count} programa(s) dispensáveis ocupam {Format.Bytes(reclaimable)}. Marque e encerre para devolver essa RAM.";
+            ? L.T("Nada a sugerir agora: nenhum processo parece desperdício de RAM.")
+            : L.F($"{suggested.Count} programa(s) dispensáveis ocupam {Format.Bytes(reclaimable)}. Marque e encerre para devolver essa RAM.");
         ProcSuggestBtn.IsEnabled = suggested.Count > 0;
         NavProcsCount.Text = suggested.Count > 0 ? suggested.Count.ToString() : "";
 
         // Contadores dos filtros
-        ProcChipAll.Content = $"Todos  {groups.Count}";
-        ProcChipSug.Content = $"Sugeridos  {suggested.Count}";
-        ProcChipOpt.Content = $"Dispensáveis  {groups.Count(g => g.Verdict is ProcVerdict.Optional or ProcVerdict.Reclaim)}";
-        ProcChipKeep.Content = $"Em uso  {groups.Count(g => g.Verdict == ProcVerdict.Keep)}";
-        ProcChipCrit.Content = $"Essenciais  {groups.Count(g => g.Verdict is ProcVerdict.Critical or ProcVerdict.Suspicious)}";
+        ProcChipAll.Content = L.F($"Todos  {groups.Count}");
+        ProcChipSug.Content = L.F($"Sugeridos  {suggested.Count}");
+        ProcChipOpt.Content = L.F($"Dispensáveis  {groups.Count(g => g.Verdict is ProcVerdict.Optional or ProcVerdict.Reclaim)}");
+        ProcChipKeep.Content = L.F($"Em uso  {groups.Count(g => g.Verdict == ProcVerdict.Keep)}");
+        ProcChipCrit.Content = L.F($"Essenciais  {groups.Count(g => g.Verdict is ProcVerdict.Critical or ProcVerdict.Suspicious)}");
 
         UpdateProcEmpty();
         UpdateProcSelection();
@@ -226,13 +226,13 @@ public partial class MainWindow
         var sel = _procRows.Where(r => r.IsChecked).ToList();
         ProcCloseBtn.IsEnabled = sel.Count > 0 && !_procClosing;
         ProcBlockBtn.IsEnabled = sel.Count > 0 && !_procClosing && !_blockBusy;
-        if (sel.Count > 0 && !_procClosing && !_blockBusy) ProcStatus.Text = $"{sel.Count} marcado(s) — devolve cerca de {Format.Bytes(sel.Sum(r => r.Memory))} de RAM.";
+        if (sel.Count > 0 && !_procClosing && !_blockBusy) ProcStatus.Text = L.F($"{sel.Count} marcado(s) — devolve cerca de {Format.Bytes(sel.Sum(r => r.Memory))} de RAM.");
     }
 
     private void ProcSuggest_Click(object sender, RoutedEventArgs e)
     {
         foreach (var r in _procRows) r.IsChecked = r.IsSuggested && r.CanClose;
-        if (!_procRows.Any(r => r.IsChecked)) ProcStatus.Text = "Nada a sugerir agora.";
+        if (!_procRows.Any(r => r.IsChecked)) ProcStatus.Text = L.T("Nada a sugerir agora.");
         ProcChipSug.IsChecked = true;   // mostra só as sugeridas para você revisar antes de encerrar
     }
 
@@ -287,22 +287,22 @@ public partial class MainWindow
         var risky = targets.Where(g => g.HasWindow || g.Verdict == ProcVerdict.Keep).ToList();
         if (confirm && risky.Count > 0)
         {
-            var names = string.Join(", ", risky.Take(4).Select(g => g.Name)) + (risky.Count > 4 ? $" e mais {risky.Count - 4}" : "");
-            var msg = $"{names}: {(risky.Count == 1 ? "tem janela aberta ou está em uso" : "têm janela aberta ou estão em uso")}. " +
-                      "Vou pedir para fechar, e o que não foi salvo pode ser perdido.";
-            if (!Dialog.Confirm(this, "Fechar programas em uso?", msg, "Fechar", kind: DialogKind.Warning)) return null;
+            var names = string.Join(", ", risky.Take(4).Select(g => g.Name)) + (risky.Count > 4 ? L.F($" e mais {risky.Count - 4}") : "");
+            var msg = $"{names}: {(risky.Count == 1 ? L.T("tem janela aberta ou está em uso") : L.T("têm janela aberta ou estão em uso"))}. " +
+                      L.T("Vou pedir para fechar, e o que não foi salvo pode ser perdido.");
+            if (!Dialog.Confirm(this, L.T("Fechar programas em uso?"), msg, L.T("Fechar"), kind: DialogKind.Warning)) return null;
         }
 
         _procClosing = true;
         UpdateProcSelection();
-        ProcStatus.Text = "Encerrando…";
+        ProcStatus.Text = L.T("Encerrando…");
         bool children = ProcChildrenBox.IsChecked == true;
         CloseResult result;
         try { result = await Task.Run(() => ProcessCloser.Close(targets, children)); }
         catch (Exception ex)
         {
             App.LogCrash(ex);
-            ProcStatus.Text = "Erro ao encerrar: " + ex.Message;
+            ProcStatus.Text = L.T("Erro ao encerrar: ") + ex.Message;
             _procClosing = false;
             UpdateProcSelection();
             return null;
@@ -311,16 +311,16 @@ public partial class MainWindow
         foreach (var r in _procRows) r.IsChecked = false;
         var parts = new List<string>();
         parts.Add(result.ClosedProcesses > 0
-            ? $"Encerrado(s) {result.ClosedNames.Count} programa(s), {result.ClosedProcesses} processo(s): cerca de {Format.Bytes(result.FreedBytes)} liberados."
-            : "Nada foi encerrado.");
+            ? L.F($"Encerrado(s) {result.ClosedNames.Count} programa(s), {result.ClosedProcesses} processo(s): cerca de {Format.Bytes(result.FreedBytes)} liberados.")
+            : L.T("Nada foi encerrado."));
         if (result.Failed.Count > 0) parts.Add($"{result.Failed.Count} falha(s): {result.Failed[0]}");
-        if (result.Blocked.Count > 0) parts.Add($"{result.Blocked.Count} bloqueado(s) por segurança.");
+        if (result.Blocked.Count > 0) parts.Add(L.F($"{result.Blocked.Count} bloqueado(s) por segurança."));
         ProcStatus.Text = string.Join(" ", parts);
 
         if (result.StillOpen.Count > 0)
-            Dialog.Info(this, "Ainda aberto",
-                $"{string.Join(", ", result.StillOpen)} recebeu o pedido para fechar, mas continua aberto. Provavelmente está perguntando se você quer salvar. " +
-                "Resolva na janela dele; não derrubei o programa à força para não perder o seu trabalho.", DialogKind.Info);
+            Dialog.Info(this, L.T("Ainda aberto"),
+                L.F($"{string.Join(", ", result.StillOpen)} recebeu o pedido para fechar, mas continua aberto. Provavelmente está perguntando se você quer salvar. ") +
+                L.T("Resolva na janela dele; não derrubei o programa à força para não perder o seu trabalho."), DialogKind.Info);
 
         _procClosing = false;
         UpdateProcSelection();

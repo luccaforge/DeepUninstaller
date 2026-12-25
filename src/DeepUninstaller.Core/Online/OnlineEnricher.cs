@@ -47,7 +47,7 @@ public sealed class OnlineEnricher
                         ev.OnlinePaths.AddRange(paths);
                         if (paths.Count > 0)
                         {
-                            lines.Add($"Lista pública de saves (PCGamingWiki): {paths.Count} local(is) conhecido(s) de “{game.Name}”");
+                            lines.Add(L.F($"Lista pública de saves (PCGamingWiki): {paths.Count} local(is) conhecido(s) de “{game.Name}”"));
                             ev.OnlineSources.Add("PCGamingWiki");
                         }
                     }

@@ -3,6 +3,7 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
     <AssemblyName>DeepUninstaller</AssemblyName>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <ApplicationIcon>..\..\assets\icon.ico</ApplicationIcon>
@@ -12,6 +13,13 @@
   <ItemGroup>
     <Resource Include="..\..\assets\icon.ico" Link="icon.ico" />
     <Resource Include="..\..\assets\icon.png" Link="icon.png" />
+  </ItemGroup>
+
+  <!-- O Windows Forms entra só pelo ícone perto do relógio (NotifyIcon); os nomes dele não podem brigar com os do WPF. -->
+  <ItemGroup>
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+    <InternalsVisibleTo Include="DeepUninstaller.Core.Tests" />
   </ItemGroup>
 
   <ItemGroup>

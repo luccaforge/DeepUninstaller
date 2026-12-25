@@ -1,4 +1,4 @@
-﻿using System.ComponentModel;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
@@ -26,28 +26,33 @@ public partial class MainWindow : Window
 
     private static readonly (string label, Func<InstalledApp, bool> pred)[] SourceFilters =
     {
-        ("Todos", _ => true),
-        ("Programas", a => a.Source is AppSource.Programa or AppSource.Msi),
-        ("Soltos", a => a.Source == AppSource.Portatil),
+        (L.T("Todos"), _ => true),
+        (L.T("Programas"), a => a.Source is AppSource.Programa or AppSource.Msi),
+        (L.T("Soltos"), a => a.Source == AppSource.Portatil),
         ("Steam", a => a.Source == AppSource.Steam),
         ("Epic Games", a => a.Source == AppSource.Epic),
         ("GOG", a => a.Source == AppSource.Gog),
         ("EA app", a => a.Source == AppSource.Ea),
         ("Ubisoft", a => a.Source == AppSource.Ubisoft),
+        ("Xbox", a => a.Source == AppSource.Xbox),
+        ("Microsoft Store", a => a.Source == AppSource.Loja),
     };
 
-    public MainWindow()
+    /// <summary>A primeira carga da lista de programas (null = ainda não começou).</summary>
+    private Task? _firstLoad;
+    private string? _pendingPath;
+
+    /// <param name="path">Item clicado no Explorer com "Desinstalar com DeepUninstaller" (null = abertura normal).</param>
+    public MainWindow(string? path = null)
     {
+        _pendingPath = path;
         InitializeComponent();
         DryRunBox.IsChecked = App.Settings.DryRun;
         UpdateDryRunHint();
         PurgeDaysBox.Text = App.Settings.AutoPurgeDays.ToString();
+        PurgeSavesBox.Text = App.Settings.AutoPurgeSavesDays.ToString();
         AdminBanner.Visibility = App.IsAdmin ? Visibility.Collapsed : Visibility.Visible;
-        _loadingOnlineSwitch = true;
-        OnlineBox.IsChecked = App.Settings.OnlineEnabled;
-        _loadingOnlineSwitch = false;
-        UpdateOnlineHint();
-        InitUpdateSwitch();
+        LoadSettingsPage();
         ProcSummaryBox.IsChecked = App.Settings.ProcSummaryMode;
         var ver = typeof(MainWindow).Assembly.GetName().Version;
         VersionText.Text = $"v{ver?.ToString(3) ?? "1.0.0"}  •  by Lucca Dev";
@@ -58,21 +63,36 @@ public partial class MainWindow : Window
         _loadingAutoMon = false;
         UpdateAutoMonHint();
         _watcher = new InstallWatcher(() => App.Settings.AutoMonitor);
-        _watcher.Started += (_, e) => Dispatcher.Invoke(() => { MonStatus.Text = e.Message; RefreshMonitorState(); });
-        _watcher.Finished += (_, e) => Dispatcher.Invoke(() => { MonStatus.Text = e.Message; RefreshMonitorState(); LoadTraces(); });
-        Closed += (_, _) => _watcher.Dispose();
+        _watcher.Started += (_, e) => Dispatcher.Invoke(() => { MonStatus.Text = e.Message; RefreshMonitorState(); NotifyHidden(e.Message); });
+        _watcher.Finished += (_, e) => Dispatcher.Invoke(() => { MonStatus.Text = e.Message; RefreshMonitorState(); LoadTraces(); NotifyHidden(e.Message); });
+        Closed += (_, _) => { _watcher.Dispose(); _tray?.Dispose(); };
         Loaded += async (_, _) =>
         {
-            _watcher.Start();
+            if (_firstLoad != null) return;   // reaberta depois de ficar perto do relógio
+            StartWatcher();
+            UpdateTray();
             AskOnlineConsent();
-            _ = CheckForUpdateAsync();
-            await LoadAppsAsync();
+            _firstLoad = LoadAppsAsync();
+            await _firstLoad;
             LoadSessions();
             LoadTraces();
             RefreshMonitorState();
             _ = LoadBlockedAsync();
+            if (_pendingPath is { } p) { _pendingPath = null; await OpenPathAsync(p); }
+            await AskExpiredAsync();
+            await CheckForUpdateAsync();
         };
     }
+
+    private bool _watcherStarted;
+    private void StartWatcher()
+    {
+        if (_watcherStarted) return;
+        _watcherStarted = true;
+        _watcher.Start();
+    }
+
+    private void NotifyHidden(string message) { if (!IsVisible) _tray?.Balloon(L.T("Monitor de instalação"), message); }
 
     // ---------------- Navegação ----------------
 
@@ -107,12 +127,16 @@ public partial class MainWindow : Window
         PageMonitor.Visibility = NavMonitor.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         PageProcs.Visibility = NavProcs.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         PageProcBlock.Visibility = NavProcBlock.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        PageStartup.Visibility = NavStartup.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        PageSettings.Visibility = NavSettings.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         ProcsPageChanged();
+        if (NavStartup.IsChecked == true) _ = LoadStartupAsync();
+        if (NavSettings.IsChecked == true) LoadSettingsPage();
         if (apps)
         {
             AppsList.Visibility = IsGamesPage ? Visibility.Collapsed : Visibility.Visible;
             GamesList.Visibility = IsGamesPage ? Visibility.Visible : Visibility.Collapsed;
-            PageTitle.Text = IsGamesPage ? "Jogos" : "Programas";
+            PageTitle.Text = IsGamesPage ? L.T("Jogos") : L.T("Programas");
             BuildChips();
             Refilter();
         }
@@ -129,8 +153,9 @@ public partial class MainWindow : Window
         AppsList.ItemsSource = GamesList.ItemsSource = null;
         _portable = new();
         _installed = await Task.Run(InventoryService.LoadAll);
-        _items = _installed.Select(a => new AppItem(a)).ToList();
+        _items = _installed.Select(NewItem).ToList();
         ApplyItems();
+        UpdateBatchBar();
         LoadingPanel.Visibility = Visibility.Collapsed;
 
         // Ícones e capas em segundo plano
@@ -162,7 +187,7 @@ public partial class MainWindow : Window
             var portable = await Task.Run(() => PortableInventory.Load(installed, extra));
             if (!ReferenceEquals(installed, _installed)) return;   // a lista foi recarregada enquanto isso
             _portable = portable;
-            var newItems = portable.Select(a => new AppItem(a)).ToList();
+            var newItems = portable.Select(NewItem).ToList();
             _items = _items.Concat(newItems).ToList();
             ApplyItems();
             _ = Task.Run(() => Parallel.ForEach(newItems, new ParallelOptions { MaxDegreeOfParallelism = 4 }, i => i.LoadImages()));
@@ -191,45 +216,42 @@ public partial class MainWindow : Window
 
     // ---------------- Internet ----------------
 
-    private bool _loadingOnlineSwitch;
-
     private void AskOnlineConsent()
     {
         if (App.Settings.OnlineConsentShown) return;
-        var ok = Dialog.Confirm(this, "Consultar a internet?",
-            "O DeepUninstaller pode consultar sites públicos (Wikidata e uma lista pública de saves de jogos, feita a partir do PCGamingWiki) para identificar melhor os programas, achar saves de jogos e baixar ícones.\n\n" +
-            "• Só o NOME do programa é enviado (ex.: “Project Zomboid”).\n" +
-            "• Nenhum caminho, arquivo, usuário ou dado do seu PC sai daqui.\n" +
-            "• Tudo fica em cache e funciona offline depois.\n\n" +
-            "Você pode desligar quando quiser no menu lateral.",
-            "Ligar", "Agora não", DialogKind.Question);
+        var ok = Dialog.Confirm(this, L.T("Consultar a internet?"),
+            L.T("O DeepUninstaller pode consultar sites públicos (Wikidata e uma lista pública de saves de jogos, feita a partir do PCGamingWiki) para identificar melhor os programas, achar saves de jogos e baixar ícones.\n\n") +
+            L.T("• Só o NOME do programa é enviado (ex.: “Project Zomboid”).\n") +
+            L.T("• Nenhum caminho, arquivo, usuário ou dado do seu PC sai daqui.\n") +
+            L.T("• Tudo fica em cache e funciona offline depois.\n\n") +
+            L.T("Você pode desligar quando quiser em Configurações."),
+            L.T("Ligar"), L.T("Agora não"), DialogKind.Question);
         App.Settings.OnlineEnabled = ok;
         App.Settings.OnlineConsentShown = true;
         App.Settings.Save();
-        _loadingOnlineSwitch = true; OnlineBox.IsChecked = ok; _loadingOnlineSwitch = false;
-        UpdateOnlineHint();
+        LoadSettingsPage();
     }
 
     private void Online_Changed(object sender, RoutedEventArgs e)
     {
-        if (_loadingOnlineSwitch) return;
+        if (_loadingSettings) return;
         App.Settings.OnlineEnabled = OnlineBox.IsChecked == true;
         App.Settings.OnlineConsentShown = true;
         App.Settings.Save();
-        UpdateOnlineHint();
+        LoadSettingsPage();
         if (App.Settings.OnlineEnabled) _ = FetchMissingIconsAsync();
     }
 
     private void UpdateOnlineHint() => OnlineHint.Text = OnlineBox.IsChecked == true
-        ? "Só o nome do programa é enviado. Ajuda a achar saves e ícones."
-        : "Desligado: tudo é feito só com o que há no seu PC.";
+        ? L.T("Só o nome do programa é enviado. Ajuda a achar saves e ícones.")
+        : L.T("Desligado: tudo é feito só com o que há no seu PC, sem nenhum acesso à internet.");
 
     private void ClearOnline_Click(object sender, RoutedEventArgs e)
     {
         var size = _online.Cache.SizeBytes;
-        if (!Dialog.Confirm(this, "Limpar o cache da internet?", $"Apaga a lista de saves e os ícones baixados ({Format.Bytes(size)}). Eles serão baixados de novo quando precisar.", "Limpar", kind: DialogKind.Warning)) return;
+        if (!Dialog.Confirm(this, L.T("Limpar o cache da internet?"), L.F($"Apaga a lista de saves e os ícones baixados ({Format.Bytes(size)}). Eles serão baixados de novo quando precisar."), L.T("Limpar"), kind: DialogKind.Warning)) return;
         _online.Cache.Clear();
-        Dialog.Info(this, "Pronto", "Cache da internet apagado.", DialogKind.Success);
+        Dialog.Info(this, L.T("Pronto"), L.T("Cache da internet apagado."), DialogKind.Success);
     }
 
     private async void ExtraFolders_Click(object sender, RoutedEventArgs e)
@@ -237,7 +259,7 @@ public partial class MainWindow : Window
         var current = App.Settings.ExtraFolders;
         var dlg = new OpenFolderDialog
         {
-            Title = current.Count == 0 ? "Pasta extra para procurar programas soltos" : "Escolha uma pasta para ADICIONAR (ou uma já adicionada para REMOVER)",
+            Title = current.Count == 0 ? L.T("Pasta extra para procurar programas soltos") : L.T("Escolha uma pasta para ADICIONAR (ou uma já adicionada para REMOVER)"),
         };
         if (dlg.ShowDialog(this) != true) return;
         var folder = dlg.FolderName;
@@ -245,9 +267,10 @@ public partial class MainWindow : Window
         if (existing != null) { current.Remove(existing); }
         else current.Add(folder);
         App.Settings.Save();
-        Dialog.Info(this, existing != null ? "Pasta removida" : "Pasta adicionada",
-            (existing != null ? $"{folder} não será mais vasculhada." : $"{folder} será vasculhada atrás de programas soltos.") +
-            "\n\nPastas extras agora: " + (current.Count == 0 ? "nenhuma" : "\n" + string.Join("\n", current)), DialogKind.Success);
+        Dialog.Info(this, existing != null ? L.T("Pasta removida") : L.T("Pasta adicionada"),
+            (existing != null ? L.F($"{folder} não será mais vasculhada.") : L.F($"{folder} será vasculhada atrás de programas soltos.")) +
+            L.T("\n\nPastas extras agora: ") + (current.Count == 0 ? L.T("nenhuma") : "\n" + string.Join("\n", current)), DialogKind.Success);
+        LoadSettingsPage();
         await LoadAppsAsync();
     }
 
@@ -258,7 +281,7 @@ public partial class MainWindow : Window
         if (_orphanCts != null) { _orphanCts.Cancel(); return; }   // segundo clique = cancelar
         _orphanCts = new CancellationTokenSource();
         var token = _orphanCts.Token;
-        OrphanScanText.Text = "Cancelar busca";
+        OrphanScanText.Text = L.T("Cancelar busca");
         OrphanBusyPanel.Visibility = Visibility.Visible;
         OrphansEmpty.Visibility = Visibility.Collapsed;
         OrphansList.ItemsSource = null;
@@ -274,26 +297,26 @@ public partial class MainWindow : Window
             OrphansList.ItemsSource = results;
             NavOrphansCount.Text = results.Count > 0 ? results.Count.ToString() : "";
             OrphanSubtitle.Text = results.Count == 0
-                ? "Nenhuma sobra encontrada. Seu sistema está limpo!"
-                : $"{results.Count} programa(s) já removido(s) deixaram sobras — {Format.Bytes(results.Sum(r => r.TotalSize))} no total. Nada vem marcado: revise cada um.";
-            OrphansEmpty.Text = "Nenhuma sobra encontrada.";
+                ? L.T("Nenhuma sobra encontrada. Seu sistema está limpo!")
+                : L.F($"{results.Count} programa(s) já removido(s) deixaram sobras — {Format.Bytes(results.Sum(r => r.TotalSize))} no total. Nada vem marcado: revise cada um.");
+            OrphansEmpty.Text = L.T("Nenhuma sobra encontrada.");
             OrphansEmpty.Visibility = results.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         }
         catch (OperationCanceledException)
         {
-            OrphanSubtitle.Text = "Busca cancelada.";
-            OrphansEmpty.Text = "Busca cancelada.";
+            OrphanSubtitle.Text = L.T("Busca cancelada.");
+            OrphansEmpty.Text = L.T("Busca cancelada.");
             OrphansEmpty.Visibility = found.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         }
         catch (Exception ex)
         {
             App.LogCrash(ex);
-            OrphanSubtitle.Text = "Erro na busca: " + ex.Message;
+            OrphanSubtitle.Text = L.T("Erro na busca: ") + ex.Message;
         }
         finally
         {
             OrphanBusyPanel.Visibility = Visibility.Collapsed;
-            OrphanScanText.Text = "Procurar de novo";
+            OrphanScanText.Text = L.T("Procurar de novo");
             _orphanCts?.Dispose();
             _orphanCts = null;
         }
@@ -326,12 +349,12 @@ public partial class MainWindow : Window
         bool first = true;
         foreach (var (label, pred) in SourceFilters)
         {
-            if (IsGamesPage && label == "Programas") continue;
+            if (IsGamesPage && label == L.T("Programas")) continue;
             var n = pool.Count(i => pred(i.App));
             if (!first && n == 0) continue;
             var rb = new RadioButton
             {
-                Style = (Style)FindResource("Chip"), GroupName = "src", Content = $"{label}  {n}", IsChecked = first,
+                Style = (Style)FindResource("Chip"), Margin = new Thickness(0, 0, 8, 6), GroupName = "src", Content = $"{label}  {n}", IsChecked = first,
             };
             var p = pred;
             rb.Checked += (_, _) => { _sourceFilter = p; Refilter(); };
@@ -357,7 +380,7 @@ public partial class MainWindow : Window
         view.Refresh();
         var shown = view.Cast<AppItem>().ToList();
         var total = shown.Sum(i => i.Size);
-        PageSubtitle.Text = $"{shown.Count} {(IsGamesPage ? "jogos" : "itens")} instalados  •  {Format.Bytes(total)} em disco";
+        PageSubtitle.Text = L.F($"{shown.Count} {(IsGamesPage ? L.T("jogos") : L.T("itens"))} instalados  •  {Format.Bytes(total)} em disco");
         EmptyText.Visibility = shown.Count == 0 && LoadingPanel.Visibility != Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -384,8 +407,8 @@ public partial class MainWindow : Window
     }
 
     private void UpdateDryRunHint() => DryRunHint.Text = DryRunBox.IsChecked == true
-        ? "Ligado: só mostra o que seria removido. Nada é apagado."
-        : "Desligado: a remoção é real (vai para a quarentena).";
+        ? L.T("Ligado: só mostra o que seria removido. Nada é apagado.")
+        : L.T("Desligado: a remoção é real (vai para a quarentena).");
 
     private async void RowRemove_Click(object sender, RoutedEventArgs e)
     {
@@ -401,6 +424,36 @@ public partial class MainWindow : Window
     private async Task OpenUninstall(AppItem item)
     {
         var w = new UninstallWindow(item, _items.Select(i => i.App).ToList()) { Owner = this };
+        w.ShowDialog();
+        LoadSessions();
+        if (w.Changed) await LoadAppsAsync();
+    }
+
+    // ---------------- Vários de uma vez ----------------
+
+    private AppItem NewItem(InstalledApp a) => new(a) { CheckedChanged = UpdateBatchBar };
+
+    private void UpdateBatchBar()
+    {
+        var marked = _items.Where(i => i.IsChecked).ToList();
+        BatchBar.Visibility = marked.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (marked.Count == 0) return;
+        var names = string.Join(", ", marked.Take(4).Select(i => i.Name)) + (marked.Count > 4 ? L.F($" e mais {marked.Count - 4}") : "");
+        BatchText.Text = L.F($"{marked.Count} marcado(s) • {Format.Bytes(marked.Sum(i => i.Size))}   —   {names}");
+        BatchText.ToolTip = string.Join("\n", marked.Select(i => i.Name));
+    }
+
+    private void BatchClear_Click(object sender, RoutedEventArgs e)
+    {
+        foreach (var i in _items.Where(i => i.IsChecked).ToList()) i.IsChecked = false;
+    }
+
+    private async void Batch_Click(object sender, RoutedEventArgs e)
+    {
+        var marked = _items.Where(i => i.IsChecked).ToList();
+        if (marked.Count == 1) { await OpenUninstall(marked[0]); return; }   // um só: a tela completa tem mais opções
+        if (marked.Count == 0) return;
+        var w = new BatchWindow(marked, _items.Select(i => i.App).ToList()) { Owner = this };
         w.ShowDialog();
         LoadSessions();
         if (w.Changed) await LoadAppsAsync();
@@ -434,7 +487,7 @@ public partial class MainWindow : Window
 
     private void ExtraRoot_Click(object sender, RoutedEventArgs e)
     {
-        var dlg = new OpenFolderDialog { Title = "Escolha uma pasta para escanear (escolher uma já adicionada remove ela)" };
+        var dlg = new OpenFolderDialog { Title = L.T("Escolha uma pasta para escanear (escolher uma já adicionada remove ela)") };
         if (dlg.ShowDialog(this) != true) return;
         var existing = _customRoots.FirstOrDefault(f => f.Equals(dlg.FolderName, StringComparison.OrdinalIgnoreCase));
         if (existing != null) _customRoots.Remove(existing); else _customRoots.Add(dlg.FolderName);
@@ -453,12 +506,12 @@ public partial class MainWindow : Window
         if (RootDocuments.IsChecked == true) roots.Add(def[4]);
         if (RootUser.IsChecked == true) roots.Add(def[5]);
         roots.AddRange(_customRoots.Select(FolderAudit.CustomRoot));
-        if (roots.Count == 0) { Dialog.Info(this, "Nenhuma pasta escolhida", "Marque pelo menos uma pasta para escanear.", DialogKind.Warning); return; }
+        if (roots.Count == 0) { Dialog.Info(this, L.T("Nenhuma pasta escolhida"), L.T("Marque pelo menos uma pasta para escanear."), DialogKind.Warning); return; }
 
         EnsureFolderView();
         _folderCts = new CancellationTokenSource();
         var token = _folderCts.Token;
-        FolderScanText.Text = "Cancelar escaneamento";
+        FolderScanText.Text = L.T("Cancelar escaneamento");
         FolderBusyPanel.Visibility = Visibility.Visible;
         FolderToolbar.Visibility = Visibility.Collapsed;
         FolderEmpty.Visibility = Visibility.Collapsed;
@@ -477,30 +530,30 @@ public partial class MainWindow : Window
             var inUse = entries.Count(x => x.Usage?.Certainty == UselessCertainty.InUse);
             var unassoc = entries.Where(x => x.Assoc is FolderAssoc.Unknown or FolderAssoc.Removed).ToList();
             FolderSubtitle.Text = entries.Count == 0
-                ? "Nada encontrado nos locais escolhidos."
-                : $"{entries.Count} itens (pastas e arquivos) analisados  •  {high.Count} com certeza alta de serem inúteis ({Format.Bytes(high.Sum(x => x.SizeBytes))})  •  " +
-                  $"{unassoc.Count} sem programa associado  •  {inUse} em uso agora. Só as de certeza alta são marcadas pelo botão; confira o resto uma a uma.";
+                ? L.T("Nada encontrado nos locais escolhidos.")
+                : L.F($"{entries.Count} itens (pastas e arquivos) analisados  •  {high.Count} com certeza alta de serem inúteis ({Format.Bytes(high.Sum(x => x.SizeBytes))})  •  ") +
+                  L.F($"{unassoc.Count} sem programa associado  •  {inUse} em uso agora. Só as de certeza alta são marcadas pelo botão; confira o resto uma a uma.");
             FolderToolbar.Visibility = entries.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-            FolderEmpty.Text = "Nada encontrado.";
+            FolderEmpty.Text = L.T("Nada encontrado.");
             FolderEmpty.Visibility = entries.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
             _folderView?.Refresh();
             UpdateFolderSummary();
         }
         catch (OperationCanceledException)
         {
-            FolderSubtitle.Text = "Escaneamento cancelado.";
-            FolderEmpty.Text = "Escaneamento cancelado.";
+            FolderSubtitle.Text = L.T("Escaneamento cancelado.");
+            FolderEmpty.Text = L.T("Escaneamento cancelado.");
             FolderEmpty.Visibility = Visibility.Visible;
         }
         catch (Exception ex)
         {
             App.LogCrash(ex);
-            FolderSubtitle.Text = "Erro ao escanear: " + ex.Message;
+            FolderSubtitle.Text = L.T("Erro ao escanear: ") + ex.Message;
         }
         finally
         {
             FolderBusyPanel.Visibility = Visibility.Collapsed;
-            FolderScanText.Text = "Escanear de novo";
+            FolderScanText.Text = L.T("Escanear de novo");
             _folderCts?.Dispose();
             _folderCts = null;
         }
@@ -518,9 +571,9 @@ public partial class MainWindow : Window
             else if (System.IO.Directory.Exists(path))
                 Process.Start(new ProcessStartInfo("explorer.exe", $"\"{path}\"") { UseShellExecute = true });
             else
-                Dialog.Info(this, "Já não existe", $"{path}\n\nEste item não está mais no disco (talvez já tenha sido removido).", DialogKind.Warning);
+                Dialog.Info(this, L.T("Já não existe"), L.F($"{path}\n\nEste item não está mais no disco (talvez já tenha sido removido)."), DialogKind.Warning);
         }
-        catch (Exception ex) { Dialog.Info(this, "Não foi possível abrir", ex.Message, DialogKind.Warning); }
+        catch (Exception ex) { Dialog.Info(this, L.T("Não foi possível abrir"), ex.Message, DialogKind.Warning); }
     }
 
     private void FolderFilter_Checked(object sender, RoutedEventArgs e)
@@ -542,7 +595,7 @@ public partial class MainWindow : Window
     private void UpdateFolderSummary()
     {
         var marked = _folderRows.Where(r => r.IsChecked).ToList();
-        FolderSelCount.Text = marked.Count == 0 ? "Nenhuma marcada" : $"{marked.Count} marcada(s) • {Format.Bytes(marked.Sum(r => r.Size))}";
+        FolderSelCount.Text = marked.Count == 0 ? L.T("Nenhuma marcada") : L.F($"{marked.Count} marcada(s) • {Format.Bytes(marked.Sum(r => r.Size))}");
         FolderReviewBtn.IsEnabled = marked.Count > 0;
         var bulk = VisibleFolderRows.Where(r => r.CanCheck && r.IsBulkSelectable).ToList();
         _syncingFolderSelect = true;
@@ -553,7 +606,7 @@ public partial class MainWindow : Window
     private async void FolderReview_Click(object sender, RoutedEventArgs e)
     {
         var marked = _folderRows.Where(r => r.IsChecked).ToList();
-        if (marked.Count == 0) { Dialog.Info(this, "Nada marcado", "Marque as pastas que quer revisar."); return; }
+        if (marked.Count == 0) { Dialog.Info(this, L.T("Nada marcado"), L.T("Marque as pastas que quer revisar.")); return; }
 
         // Última checagem, agora: o que estava livre no escaneamento pode ter sido aberto depois.
         FolderReviewBtn.IsEnabled = false;
@@ -570,10 +623,10 @@ public partial class MainWindow : Window
         if (inUse.Count > 0)
         {
             foreach (var (row, _) in inUse) row.IsChecked = false;
-            Dialog.Info(this, "Algumas pastas estão em uso agora",
-                "Desmarquei as pastas abaixo porque algo as está usando neste momento:" + Environment.NewLine + Environment.NewLine +
+            Dialog.Info(this, L.T("Algumas pastas estão em uso agora"),
+                L.T("Desmarquei as pastas abaixo porque algo as está usando neste momento:") + Environment.NewLine + Environment.NewLine +
                 string.Join(Environment.NewLine, inUse.SelectMany(x => x.why).Take(10)) + Environment.NewLine + Environment.NewLine +
-                "Feche o programa que as usa e escaneie de novo, ou marque outras pastas.", DialogKind.Warning);
+                L.T("Feche o programa que as usa e escaneie de novo, ou marque outras pastas."), DialogKind.Warning);
             marked = marked.Where(r => r.IsChecked).ToList();
             if (marked.Count == 0) return;
         }
@@ -585,14 +638,14 @@ public partial class MainWindow : Window
             f.SuggestedSelected = !f.IsBlocked && f.Risk != RiskLevel.Dangerous;
             return f;
         }).ToList();
-        var synthetic = new InstalledApp { Id = "folders:" + Guid.NewGuid().ToString("N"), Name = "Pastas selecionadas", Source = AppSource.Removido };
+        var synthetic = new InstalledApp { Id = "folders:" + Guid.NewGuid().ToString("N"), Name = L.T("Pastas selecionadas"), Source = AppSource.Removido };
         var others = _installed.Where(a => !OrphanFinder.IsBrokenEntry(a)).Concat(_portable).ToList();
         var w = new UninstallWindow(new AppItem(synthetic), others, findings) { Owner = this };
         w.ShowDialog();
         LoadSessions();
         if (w.Changed)
         {
-            foreach (var gone in _folderRows.Where(r => !System.IO.Directory.Exists(r.FullPath)).ToList()) _folderRows.Remove(gone);
+            foreach (var gone in _folderRows.Where(r => !System.IO.Directory.Exists(r.FullPath) && !System.IO.File.Exists(r.FullPath)).ToList()) _folderRows.Remove(gone);
             UpdateFolderSummary();
         }
     }
@@ -608,16 +661,16 @@ public partial class MainWindow : Window
         foreach (var r in rows)
             r.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(QuarantineRow.IsChecked)) UpdateQSelection(); };
         SessionsList.ItemsSource = rows;
-        SessionItemsList.ItemsSource = null;
+        ShowSessionItems();
         var total = sessions.Sum(s => s.TotalSize);
         QuarantineSubtitle.Text = sessions.Count == 0
-            ? "Tudo o que você remover passa por aqui antes — dá para desfazer."
-            : $"{sessions.Count} remoção(ões) guardadas  •  {Format.Bytes(total)} ocupando espaço até serem excluídas";
+            ? L.T("Tudo o que você remover passa por aqui antes — dá para desfazer.")
+            : L.F($"{sessions.Count} remoção(ões) guardadas  •  {Format.Bytes(total)} ocupando espaço até serem excluídas");
         NavQuarantineCount.Text = sessions.Count > 0 ? sessions.Count.ToString() : "";
         QuarantineEmpty.Visibility = sessions.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         SessionDetail.Visibility = sessions.Count == 0 ? Visibility.Hidden : Visibility.Visible;
         QSelectBar.Visibility = sessions.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
-        QRestoreBtn.IsEnabled = QPurgeBtn.IsEnabled = sessions.Count > 0;
+        QRestoreBtn.IsEnabled = QPurgeBtn.IsEnabled = QReportBtn.IsEnabled = sessions.Count > 0;
         if (sessions.Count > 0) SessionsList.SelectedIndex = 0;
         UpdateQSelection();
     }
@@ -631,7 +684,7 @@ public partial class MainWindow : Window
         _syncingQSelect = true;
         QSelectAll.IsChecked = rows.Count > 0 && n == rows.Count;
         _syncingQSelect = false;
-        QSelectCount.Text = n == 0 ? "Nenhuma marcada" : n == 1 ? "1 marcada" : $"{n} marcadas";
+        QSelectCount.Text = n == 0 ? L.T("Nenhuma marcada") : n == 1 ? L.T("1 marcada") : L.F($"{n} marcadas");
     }
 
     private void QSelectAll_Click(object sender, RoutedEventArgs e)
@@ -641,8 +694,22 @@ public partial class MainWindow : Window
         foreach (var r in QRows) r.IsChecked = on;
     }
 
-    private void SessionsList_SelectionChanged(object sender, SelectionChangedEventArgs e) =>
-        SessionItemsList.ItemsSource = (SessionsList.SelectedItem as QuarantineRow)?.S.Items;
+    private void SessionsList_SelectionChanged(object sender, SelectionChangedEventArgs e) => ShowSessionItems();
+
+    private void ShowSessionItems()
+    {
+        SessionItemsList.ItemsSource = (SessionsList.SelectedItem as QuarantineRow)?.S.Items.Select(i => new QuarantineItemRow(i) { Changed = UpdateItemSelection }).ToList();
+        UpdateItemSelection();
+    }
+
+    private List<QuarantineItem> MarkedItems => (SessionItemsList.ItemsSource as IEnumerable<QuarantineItemRow>)?.Where(r => r.IsChecked && r.CanCheck).Select(r => r.I).ToList() ?? new();
+
+    private void UpdateItemSelection()
+    {
+        var n = MarkedItems.Count;
+        QRestoreItemsBtn.IsEnabled = n > 0;
+        QRestoreItemsText.Text = n == 0 ? L.T("Restaurar itens marcados") : n == 1 ? L.T("Restaurar 1 item") : L.F($"Restaurar {n} itens");
+    }
 
     /// <summary>Sessões alvo da ação: as marcadas; se nenhuma estiver marcada, a que está selecionada na lista.</summary>
     private List<QuarantineSession> TargetSessions()
@@ -650,7 +717,7 @@ public partial class MainWindow : Window
         var marked = QRows.Where(r => r.IsChecked).Select(r => r.S).ToList();
         if (marked.Count > 0) return marked;
         if (SessionsList.SelectedItem is QuarantineRow row) return new List<QuarantineSession> { row.S };
-        Dialog.Info(this, "Nada selecionado", "Marque uma ou mais remoções na lista (ou use “Selecionar tudo”).");
+        Dialog.Info(this, L.T("Nada selecionado"), L.T("Marque uma ou mais remoções na lista (ou use “Selecionar tudo”)."));
         return new();
     }
 
@@ -663,7 +730,7 @@ public partial class MainWindow : Window
     private void QHistory_Click(object sender, RoutedEventArgs e)
     {
         var file = QuarantineManager.HistoryFile;
-        if (!System.IO.File.Exists(file)) { Dialog.Info(this, "Histórico vazio", "Nada foi removido ou restaurado ainda."); return; }
+        if (!System.IO.File.Exists(file)) { Dialog.Info(this, L.T("Histórico vazio"), L.T("Nada foi removido ou restaurado ainda.")); return; }
         Process.Start(new ProcessStartInfo(file) { UseShellExecute = true });
     }
 
@@ -678,37 +745,105 @@ public partial class MainWindow : Window
         var targets = TargetSessions();
         if (targets.Count == 0) return;
         var items = targets.Sum(s => s.DoneCount);
-        var what = targets.Count == 1 ? $"“{targets[0].AppName}”" : $"{targets.Count} remoções";
-        if (!Dialog.Confirm(this, "Restaurar?", $"Os {items} item(ns) de {what} voltarão para os locais originais (arquivos, pastas e registro).", "Restaurar")) return;
+        var what = targets.Count == 1 ? $"“{targets[0].AppName}”" : L.F($"{targets.Count} remoções");
+        if (!Dialog.Confirm(this, L.T("Restaurar?"), L.F($"Os {items} item(ns) de {what} voltarão para os locais originais (arquivos, pastas e registro)."), L.T("Restaurar"))) return;
+        await RestoreAsync(targets, null, targets.Count == 1 ? L.F($"“{targets[0].AppName}” voltou ao que era antes.") : L.F($"{targets.Count} remoções voltaram ao que eram antes."));
+    }
+
+    private async void QRestoreItems_Click(object sender, RoutedEventArgs e)
+    {
+        var items = MarkedItems;
+        if (items.Count == 0 || SessionsList.SelectedItem is not QuarantineRow row) return;
+        if (!Dialog.Confirm(this, L.T("Restaurar só estes itens?"),
+                string.Join("\n", items.Take(8).Select(i => "• " + i.DisplayPath)) + (items.Count > 8 ? L.F($"\n… e mais {items.Count - 8}") : "") + L.T("\n\nO resto da remoção continua na quarentena."), L.T("Restaurar"))) return;
+        await RestoreAsync(new() { row.S }, items, items.Count == 1 ? L.T("O item voltou ao lugar original.") : L.F($"{items.Count} itens voltaram ao lugar original."));
+    }
+
+    private async Task RestoreAsync(List<QuarantineSession> targets, List<QuarantineItem>? only, string success)
+    {
+        // O programa foi reinstalado ou recriou a pasta: em vez de só falhar, oferece juntar.
+        var conflict = RestoreConflict.Stop;
+        var clash = await Task.Run(() => targets.SelectMany(t => t.Items).Where(i => (only == null || only.Contains(i)) && QuarantineSession.Conflicts(i)).ToList());
+        if (clash.Count > 0)
+        {
+            var merge = Dialog.ConfirmWithOption(this, L.T("Já existe no lugar original"),
+                string.Join("\n", clash.Take(6).Select(i => "• " + i.OriginalPath)) + (clash.Count > 6 ? L.F($"\n… e mais {clash.Count - 6}") : "") +
+                L.T("\n\nPosso juntar o que está na quarentena com o que existe hoje. Sem juntar, estes itens continuam na quarentena e o resto é restaurado."),
+                L.T("Em arquivos repetidos, usar a versão da quarentena"), out var preferOld, L.T("Juntar"), L.T("Não juntar"), DialogKind.Warning);
+            if (merge) conflict = preferOld ? RestoreConflict.MergePreferQuarantine : RestoreConflict.MergeKeepCurrent;
+        }
         List<string> errors;
+        var progress = new Progress<string>(s => QuarantineSubtitle.Text = s);
         IsEnabled = false;
-        try { errors = await Task.Run(() => targets.SelectMany(t => QuarantineManager.Restore(t)).ToList()); }
+        try { errors = await Task.Run(() => targets.SelectMany(t => QuarantineManager.Restore(t, progress, only, conflict)).ToList()); }
+        catch (Exception ex) { App.LogCrash(ex); errors = new() { ex.Message }; }
         finally { IsEnabled = true; }
         LoadSessions();
         await LoadAppsAsync();
-        if (errors.Count == 0) Dialog.Info(this, "Restaurado", targets.Count == 1 ? $"“{targets[0].AppName}” voltou ao que era antes." : $"{targets.Count} remoções voltaram ao que eram antes.", DialogKind.Success);
-        else Dialog.Info(this, "Restaurado com observações", string.Join("\n", errors.Take(15)), DialogKind.Warning);
+        if (errors.Count == 0) Dialog.Info(this, L.T("Restaurado"), success, DialogKind.Success);
+        else Dialog.Info(this, L.T("Restaurado com observações"), string.Join("\n", errors.Take(15)), DialogKind.Warning);
     }
 
-    private void QPurge_Click(object sender, RoutedEventArgs e)
+    private async void QPurge_Click(object sender, RoutedEventArgs e)
     {
         var targets = TargetSessions();
         if (targets.Count == 0) return;
         var size = Format.Bytes(targets.Sum(s => s.TotalSize));
-        var what = targets.Count == 1 ? $"“{targets[0].AppName}”" : $"{targets.Count} remoções";
-        if (!Dialog.Confirm(this, "Excluir definitivamente?", $"Os itens de {what} ({size}) serão apagados para sempre e o espaço será liberado.\n\nIsto não pode ser desfeito.",
-                "Excluir para sempre", kind: DialogKind.Danger)) return;
-        var scheduled = targets.Sum(t => QuarantineManager.Purge(t));
+        var what = targets.Count == 1 ? $"“{targets[0].AppName}”" : L.F($"{targets.Count} remoções");
+        if (!Dialog.Confirm(this, L.T("Excluir definitivamente?"), L.F($"Os itens de {what} ({size}) serão apagados para sempre e o espaço será liberado.\n\nIsto não pode ser desfeito."),
+                L.T("Excluir para sempre"), kind: DialogKind.Danger)) return;
+        await PurgeAsync(targets);
+    }
+
+    /// <summary>Fora da thread da interface: uma sessão com um jogo inteiro leva minutos para apagar.</summary>
+    private async Task PurgeAsync(List<QuarantineSession> targets)
+    {
+        var progress = new Progress<string>(s => QuarantineSubtitle.Text = s);
+        int scheduled = 0;
+        string? error = null;
+        PageQuarantine.IsEnabled = false;
+        try { scheduled = await Task.Run(() => targets.Sum(t => QuarantineManager.Purge(t, progress))); }
+        catch (Exception ex) { App.LogCrash(ex); error = ex.Message; }
+        finally { PageQuarantine.IsEnabled = true; }
         LoadSessions();
-        Dialog.Info(this, "Excluído", scheduled > 0 ? $"{scheduled} arquivo(s) em uso serão apagados na próxima reinicialização." : "Espaço liberado.", DialogKind.Success);
+        if (error != null) Dialog.Info(this, L.T("Parte não foi excluída"), error, DialogKind.Warning);
+        else Dialog.Info(this, L.T("Excluído"), scheduled > 0 ? L.F($"{scheduled} arquivo(s) em uso serão apagados na próxima reinicialização.") : L.T("Espaço liberado."), DialogKind.Success);
+    }
+
+    /// <summary>Remoções com o prazo vencido: nunca some nada sem perguntar.</summary>
+    private async Task AskExpiredAsync()
+    {
+        try
+        {
+            var expired = await Task.Run(() => QuarantineManager.Expired(App.Settings.AutoPurgeDays, App.Settings.AutoPurgeSavesDays));
+            if (expired.Count == 0) return;
+            var lines = expired.Take(8).Select(s => $"• {s.AppName} — {s.CreatedLabel}, {s.SizeLabel}" + (s.HasSaves ? L.T("  (tem SAVES de jogo)") : ""));
+            var msg = L.F($"O prazo destas remoções na quarentena acabou ({Format.Bytes(expired.Sum(s => s.TotalSize))}):\n\n") + string.Join("\n", lines) +
+                      (expired.Count > 8 ? L.F($"\n… e mais {expired.Count - 8}") : "") + L.T("\n\nExcluir agora libera o espaço, mas não dá mais para restaurar.");
+            if (Dialog.Confirm(this, L.T("Excluir remoções antigas?"), msg, L.T("Excluir para sempre"), L.T("Guardar por mais 30 dias"), DialogKind.Danger)) await PurgeAsync(expired);
+            else { foreach (var s in expired) QuarantineManager.KeepLonger(s, 30); LoadSessions(); }
+        }
+        catch (Exception ex) { Log.Warn("Aviso de prazo da quarentena falhou", ex); }
     }
 
     private void PurgeDaysSave_Click(object sender, RoutedEventArgs e)
     {
-        if (!int.TryParse(PurgeDaysBox.Text, out var d) || d < 0) { Dialog.Info(this, "Valor inválido", "Digite um número de dias (0 = nunca excluir sozinho).", DialogKind.Warning); return; }
+        if (!int.TryParse(PurgeDaysBox.Text, out var d) || d is < 0 or > 36500 || !int.TryParse(PurgeSavesBox.Text, out var saves) || saves is < 0 or > 36500)
+        { Dialog.Info(this, L.T("Valor inválido"), L.T("Digite um número de dias (0 = nunca excluir)."), DialogKind.Warning); return; }
+        if (saves > 0 && d > 0 && saves < d) { saves = d; PurgeSavesBox.Text = d.ToString(); }   // saves nunca vencem antes do resto
         App.Settings.AutoPurgeDays = d;
+        App.Settings.AutoPurgeSavesDays = saves;
         App.Settings.Save();
-        Dialog.Info(this, "Salvo", d == 0 ? "A quarentena nunca será esvaziada sozinha." : $"Remoções com mais de {d} dias serão excluídas sozinhas ao abrir o programa.", DialogKind.Success);
+        LoadSessions();
+        Dialog.Info(this, "Salvo", d == 0 ? L.T("O programa nunca vai sugerir excluir o que está na quarentena.")
+            : L.F($"Remoções com mais de {d} dias serão oferecidas para exclusão ao abrir o programa. ") +
+              (saves == 0 ? L.T("As que têm saves de jogos nunca vencem.") : L.F($"As que têm saves de jogos, só depois de {saves} dias.")) + L.T(" Nada é apagado sem perguntar."), DialogKind.Success);
+    }
+
+    private void QReport_Click(object sender, RoutedEventArgs e)
+    {
+        var targets = TargetSessions();
+        if (targets.Count > 0) ReportExport.Save(this, targets);
     }
 
     // ---------------- Monitor ----------------
@@ -727,16 +862,16 @@ public partial class MainWindow : Window
         var t = TracesList.SelectedItem as InstallTrace;
         TraceDeleteBtn.IsEnabled = t != null;
         TraceItemsEmpty.Visibility = t == null ? Visibility.Visible : Visibility.Collapsed;
-        if (t != null && t.Items.Count == 0) { TraceItemsEmpty.Text = "Este rastro está vazio"; TraceItemsEmpty.Hint = "A instalação não criou nada que pudesse ser detectado."; TraceItemsEmpty.Visibility = Visibility.Visible; }
-        else { TraceItemsEmpty.Text = "Selecione um rastro"; TraceItemsEmpty.Hint = "Aqui aparece tudo o que o programa criou durante a instalação."; }
+        if (t != null && t.Items.Count == 0) { TraceItemsEmpty.Text = L.T("Este rastro está vazio"); TraceItemsEmpty.Hint = L.T("A instalação não criou nada que pudesse ser detectado."); TraceItemsEmpty.Visibility = Visibility.Visible; }
+        else { TraceItemsEmpty.Text = L.T("Selecione um rastro"); TraceItemsEmpty.Hint = L.T("Aqui aparece tudo o que o programa criou durante a instalação."); }
     }
 
     private readonly InstallWatcher _watcher;
     private bool _loadingAutoMon;
 
     private void UpdateAutoMonHint() => AutoMonHint.Text = App.Settings.AutoMonitor
-        ? "Ligado: com o DeepUninstaller aberto, ao rodar um instalador ele tira a foto sozinho e salva o rastro quando a instalação termina. Mantenha-o aberto (pode minimizar)."
-        : "Desligado: use o modo manual abaixo para registrar uma instalação.";
+        ? L.T("Ligado: com o DeepUninstaller aberto, ao rodar um instalador ele tira a foto sozinho e salva o rastro quando a instalação termina. Mantenha-o aberto (pode minimizar).")
+        : L.T("Desligado: use o modo manual abaixo para registrar uma instalação.");
 
     private void AutoMon_Changed(object sender, RoutedEventArgs e)
     {
@@ -755,14 +890,14 @@ public partial class MainWindow : Window
         MonCancelBtn.IsEnabled = pending || auto;
         TraceNameBox.IsEnabled = !pending && !auto;
         MonitorDot.Visibility = pending || auto ? Visibility.Visible : Visibility.Collapsed;
-        if (auto) MonStatus.Text = $"Instalação detectada (“{_watcher.CurrentLabel}”). Acompanhando sozinho; conclui quando o instalador fechar.";
-        else if (pending) MonStatus.Text = $"Monitorando “{InstallMonitor.PendingName}”. Instale o programa e depois clique em “Já instalei — concluir”.";
+        if (auto) MonStatus.Text = L.F($"Instalação detectada (“{_watcher.CurrentLabel}”). Acompanhando sozinho; conclui quando o instalador fechar.");
+        else if (pending) MonStatus.Text = L.F($"Monitorando “{InstallMonitor.PendingName}”. Instale o programa e depois clique em “Já instalei — concluir”.");
     }
 
     private async void MonStart_Click(object sender, RoutedEventArgs e)
     {
         var name = TraceNameBox.Text.Trim();
-        if (name.Length == 0) { Dialog.Info(this, "Falta o nome", "Digite o nome do programa que você vai instalar.", DialogKind.Warning); return; }
+        if (name.Length == 0) { Dialog.Info(this, L.T("Falta o nome"), L.T("Digite o nome do programa que você vai instalar."), DialogKind.Warning); return; }
         await RunMonitor(() => InstallMonitor.StartAsync(name, new Progress<string>(s => MonStatus.Text = s)));
         RefreshMonitorState();
     }
@@ -781,14 +916,14 @@ public partial class MainWindow : Window
         await RunMonitor(async () => t = await InstallMonitor.FinishAsync(new Progress<string>(s => MonStatus.Text = s)));
         RefreshMonitorState();
         LoadTraces();
-        if (t != null) MonStatus.Text = $"Rastro “{t.Name}” salvo com {t.Items.Count} item(ns). Ele será usado sozinho quando você remover esse programa.";
+        if (t != null) MonStatus.Text = L.F($"Rastro “{t.Name}” salvo com {t.Items.Count} item(ns). Ele será usado sozinho quando você remover esse programa.");
     }
 
     private async void MonCancel_Click(object sender, RoutedEventArgs e)
     {
         if (_watcher.IsCapturing) { await _watcher.CancelAsync(); return; }
         InstallMonitor.CancelPending();
-        MonStatus.Text = "Monitoramento cancelado.";
+        MonStatus.Text = L.T("Monitoramento cancelado.");
         RefreshMonitorState();
     }
 
@@ -797,7 +932,7 @@ public partial class MainWindow : Window
         MonBusy.Visibility = Visibility.Visible;
         MonStartBtn.IsEnabled = MonFinishBtn.IsEnabled = MonCancelBtn.IsEnabled = false;
         try { await work(); }
-        catch (Exception ex) { MonStatus.Text = "Erro: " + ex.Message; }
+        catch (Exception ex) { MonStatus.Text = L.T("Erro: ") + ex.Message; }
         finally { MonBusy.Visibility = Visibility.Collapsed; }
     }
 
@@ -809,8 +944,8 @@ public partial class MainWindow : Window
 
     private void TraceDelete_Click(object sender, RoutedEventArgs e)
     {
-        if (TracesList.SelectedItem is not InstallTrace t) { Dialog.Info(this, "Nenhum rastro selecionado", "Escolha um rastro na lista."); return; }
-        if (!Dialog.Confirm(this, "Excluir rastro?", $"O rastro “{t.Name}” será apagado. O programa em si não é afetado.", "Excluir", kind: DialogKind.Warning)) return;
+        if (TracesList.SelectedItem is not InstallTrace t) { Dialog.Info(this, L.T("Nenhum rastro selecionado"), L.T("Escolha um rastro na lista.")); return; }
+        if (!Dialog.Confirm(this, L.T("Excluir rastro?"), L.F($"O rastro “{t.Name}” será apagado. O programa em si não é afetado."), L.T("Excluir"), kind: DialogKind.Warning)) return;
         InstallMonitor.Delete(t);
         LoadTraces();
     }

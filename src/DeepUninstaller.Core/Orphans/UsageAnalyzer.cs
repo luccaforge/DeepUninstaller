@@ -26,10 +26,10 @@ public sealed class UsageReport
 
     public string Label => Certainty switch
     {
-        UselessCertainty.High => "Provavelmente inútil — certeza alta",
-        UselessCertainty.Medium => "Talvez inútil — certeza média",
-        UselessCertainty.InUse => InUseNow ? "EM USO agora" : "Em uso por um programa",
-        _ => "Não dá para garantir — certeza baixa",
+        UselessCertainty.High => L.T("Provavelmente inútil — certeza alta"),
+        UselessCertainty.Medium => L.T("Talvez inútil — certeza média"),
+        UselessCertainty.InUse => InUseNow ? L.T("EM USO agora") : L.T("Em uso por um programa"),
+        _ => L.T("Não dá para garantir — certeza baixa"),
     };
 
     /// <summary>Os motivos mais relevantes (primeiro os que indicam USO).</summary>
@@ -267,23 +267,23 @@ public sealed class ReferenceIndex
     {
         var ix = new ReferenceIndex();
 
-        progress?.Report("Lendo programas instalados…");
+        progress?.Report(L.T("Lendo programas instalados…"));
         foreach (var a in live)
-            foreach (var d in EvidenceBuilder.ResolveInstallDirs(a)) ix.Add(d, $"Programa instalado: {a.Name}", strong: true, owner: a.Name);
+            foreach (var d in EvidenceBuilder.ResolveInstallDirs(a)) ix.Add(d, L.F($"Programa instalado: {a.Name}"), strong: true, owner: a.Name);
 
-        progress?.Report("Lendo inicialização, serviços e tarefas agendadas…");
+        progress?.Report(L.T("Lendo inicialização, serviços e tarefas agendadas…"));
         foreach (var (key, _, label) in Scanners.RegistryScanner.ValueRoots.Where(v => v.key.Contains(@"\Run")))
         {
             using var k = RegUtil.Open(key);
-            foreach (var n in SafeNames(k)) ix.AddText(ValueText(k, n), $"Inicialização automática ({n})", true, owner: n);
+            foreach (var n in SafeNames(k)) ix.AddText(ValueText(k, n), L.F($"Inicialização automática ({n})"), true, owner: n);
         }
         foreach (var root in new[] { @"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths", @"HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\App Paths", @"HKCU\Software\Microsoft\Windows\CurrentVersion\App Paths" })
             foreach (var sub in RegUtil.SubKeys(root))
             {
                 using var k = RegUtil.Open(RegUtil.Combine(root, sub));
                 var appName = Path.GetFileNameWithoutExtension(sub);
-                ix.AddText(RegUtil.GetString(k, null), $"Atalho de execução ({sub})", true, owner: appName);
-                ix.AddText(RegUtil.GetString(k, "Path"), $"Atalho de execução ({sub})", true, owner: appName);
+                ix.AddText(RegUtil.GetString(k, null), L.F($"Atalho de execução ({sub})"), true, owner: appName);
+                ix.AddText(RegUtil.GetString(k, "Path"), L.F($"Atalho de execução ({sub})"), true, owner: appName);
             }
         const string svcRoot = @"HKLM\SYSTEM\CurrentControlSet\Services";
         foreach (var svc in RegUtil.SubKeys(svcRoot))
@@ -292,19 +292,19 @@ public sealed class ReferenceIndex
             using var k = RegUtil.Open(RegUtil.Combine(svcRoot, svc));
             var display = RegUtil.GetString(k, "DisplayName");
             if (display is { Length: > 0 } && display.StartsWith('@')) display = null;   // texto de recurso (@arquivo.dll,-123): usa o nome curto
-            ix.AddText(RegUtil.GetString(k, "ImagePath"), $"Serviço do Windows ({svc})", true, owner: display ?? svc);
+            ix.AddText(RegUtil.GetString(k, "ImagePath"), L.F($"Serviço do Windows ({svc})"), true, owner: display ?? svc);
         }
         try
         {
             foreach (var f in Directory.EnumerateFiles(KnownDirs.TasksDir, "*", PathUtil.Deep))
             {
                 if (f.Contains(@"\Tasks\Microsoft\", StringComparison.OrdinalIgnoreCase)) continue;
-                try { ix.AddText(File.ReadAllText(f), $"Tarefa agendada ({Path.GetFileName(f)})", true, owner: Path.GetFileName(f)); } catch (Exception swallowed) { Log.Swallowed(swallowed); }
+                try { ix.AddText(File.ReadAllText(f), L.F($"Tarefa agendada ({Path.GetFileName(f)})"), true, owner: Path.GetFileName(f)); } catch (Exception swallowed) { Log.Swallowed(swallowed); }
             }
         }
         catch (Exception swallowed) { Log.Swallowed(swallowed); }
 
-        progress?.Report("Lendo atalhos e variáveis de ambiente…");
+        progress?.Report(L.T("Lendo atalhos e variáveis de ambiente…"));
         ReadShortcuts(ix, ct);
         foreach (var scope in new[] { EnvironmentVariableTarget.User, EnvironmentVariableTarget.Machine })
         {
@@ -313,33 +313,33 @@ public sealed class ReferenceIndex
                 var vars = Environment.GetEnvironmentVariables(scope);
                 foreach (System.Collections.DictionaryEntry de in vars)
                     foreach (var part in (de.Value?.ToString() ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries))
-                        ix.AddText(part, $"Variável de ambiente {de.Key}", true);
+                        ix.AddText(part, L.F($"Variável de ambiente {de.Key}"), true);
             }
             catch (Exception swallowed) { Log.Swallowed(swallowed); }
         }
 
-        progress?.Report("Lendo componentes e tipos de arquivo registrados…");
+        progress?.Report(L.T("Lendo componentes e tipos de arquivo registrados…"));
         foreach (var classes in new[] { @"HKLM\SOFTWARE\Classes", @"HKCU\Software\Classes", @"HKLM\SOFTWARE\WOW6432Node\Classes" })
         {
             ct.ThrowIfCancellationRequested();
             foreach (var clsid in RegUtil.SubKeys(classes + @"\CLSID"))
             {
                 var p = $@"{classes}\CLSID\{clsid}";
-                ix.AddText(RegUtil.GetString(p + @"\InprocServer32", null), "Componente COM registrado", true);
-                ix.AddText(RegUtil.GetString(p + @"\LocalServer32", null), "Componente COM registrado", true);
+                ix.AddText(RegUtil.GetString(p + @"\InprocServer32", null), L.T("Componente COM registrado"), true);
+                ix.AddText(RegUtil.GetString(p + @"\LocalServer32", null), L.T("Componente COM registrado"), true);
             }
             foreach (var prog in RegUtil.SubKeys(classes))
             {
                 if (prog.StartsWith('.') || prog is "CLSID" or "TypeLib" or "Interface" or "AppID" or "Installer" or "WOW6432Node") continue;
-                ix.AddText(RegUtil.GetString($@"{classes}\{prog}\shell\open\command", null), $"Tipo de arquivo/protocolo ({prog})", true);
+                ix.AddText(RegUtil.GetString($@"{classes}\{prog}\shell\open\command", null), L.F($"Tipo de arquivo/protocolo ({prog})"), true);
             }
         }
 
         // Configurações das ferramentas (servidores MCP do Claude, .gitconfig…) e programas em execução com seus argumentos.
-        if (cfg != null) foreach (var t in cfg.Texts) ix.AddText(t.Text, "Configuração: " + t.Source, t.Strong, maxLen: 3_000_000);
-        if (cmdLines != null) foreach (var (name, cmd) in cmdLines) ix.AddText(cmd, $"Em execução: {name}", strong: true, maxLen: 20_000, owner: Path.GetFileNameWithoutExtension(name));
+        if (cfg != null) foreach (var t in cfg.Texts) ix.AddText(t.Text, L.T("Configuração: ") + t.Source, t.Strong, maxLen: 3_000_000);
+        if (cmdLines != null) foreach (var (name, cmd) in cmdLines) ix.AddText(cmd, L.F($"Em execução: {name}"), strong: true, maxLen: 20_000, owner: Path.GetFileNameWithoutExtension(name));
 
-        progress?.Report("Procurando menções no registro (pode levar alguns segundos)…");
+        progress?.Report(L.T("Procurando menções no registro (pode levar alguns segundos)…"));
         int budget = 600_000;   // limite de chaves visitadas, para nunca travar
         foreach (var root in new[] { @"HKCU\Software", @"HKLM\SOFTWARE" })
             Walk(ix, root, 0, ref budget, ct);
@@ -363,7 +363,7 @@ public sealed class ReferenceIndex
                 var kind = k.GetValueKind(n);
                 if (kind is not (RegistryValueKind.String or RegistryValueKind.ExpandString or RegistryValueKind.MultiString)) continue;
                 var text = k.GetValue(n, null, RegistryValueOptions.DoNotExpandEnvironmentNames) switch { string s => s, string[] arr => string.Join(";", arr), _ => null };
-                if (text is not null && text.Length >= 4 && (text.Contains(@":\") || text.Contains('%'))) ix.AddText(text, $"Citada no registro ({Shorten(path)})", strong: false, owner: VendorOfKey(path));
+                if (text is not null && text.Length >= 4 && (text.Contains(@":\") || text.Contains('%'))) ix.AddText(text, L.F($"Citada no registro ({Shorten(path)})"), strong: false, owner: VendorOfKey(path));
             }
             foreach (var sub in k.GetSubKeyNames()) Walk(ix, path + "\\" + sub, depth + 1, ref budget, ct);
         }
@@ -403,7 +403,7 @@ public sealed class ReferenceIndex
             foreach (var f in files)
             {
                 ct.ThrowIfCancellationRequested();
-                try { var sc = shell.CreateShortcut(f); ix.AddText((string)sc.TargetPath + " " + (string)sc.Arguments, $"Atalho ({Path.GetFileNameWithoutExtension(f)})", true, owner: Path.GetFileNameWithoutExtension(f)); } catch (Exception swallowed) { Log.Swallowed(swallowed); }
+                try { var sc = shell.CreateShortcut(f); ix.AddText((string)sc.TargetPath + " " + (string)sc.Arguments, L.F($"Atalho ({Path.GetFileNameWithoutExtension(f)})"), true, owner: Path.GetFileNameWithoutExtension(f)); } catch (Exception swallowed) { Log.Swallowed(swallowed); }
             }
         }
     }
@@ -434,9 +434,9 @@ public sealed class UsageAnalyzer
 
         // 1) Em uso AGORA
         var users = LiveUse.ProcessesUsing(stats.SampleFiles);
-        if (users.Count > 0) { sig.Add(new(SignalKind.InUseNow, $"Aberta agora por: {string.Join(", ", users.Take(4))}", -100)); hardUse = true; }
+        if (users.Count > 0) { sig.Add(new(SignalKind.InUseNow, L.F($"Aberta agora por: {string.Join(", ", users.Take(4))}"), -100)); hardUse = true; }
         var runner = _running.FirstOrDefault(r => PathUtil.IsUnderOrEqual(r, e.Path));
-        if (runner != null) { sig.Add(new(SignalKind.RunningFrom, $"Um programa em execução roda daqui: {Path.GetFileName(runner)}", -100)); hardUse = true; }
+        if (runner != null) { sig.Add(new(SignalKind.RunningFrom, L.F($"Um programa em execução roda daqui: {Path.GetFileName(runner)}"), -100)); hardUse = true; }
 
         // 2) O que no sistema aponta para a pasta
         var refs = _refs.Find(e.Path);
@@ -445,36 +445,36 @@ public sealed class UsageAnalyzer
         var stale = refs.Where(r => !r.TargetExists).ToList();
         if (strong.Count > 0)
         {
-            sig.Add(new(SignalKind.ActiveReference, $"Usada por: {string.Join("; ", strong.Select(r => r.Source).Distinct().Take(3))}", -50));
+            sig.Add(new(SignalKind.ActiveReference, L.F($"Usada por: {string.Join("; ", strong.Select(r => r.Source).Distinct().Take(3))}"), -50));
             hardUse = true;
         }
-        else if (weak.Count > 0) sig.Add(new(SignalKind.WeakReference, $"Citada no registro por programas ({weak.Select(r => r.Source).Distinct().Count()} lugar(es))", -15));
+        else if (weak.Count > 0) sig.Add(new(SignalKind.WeakReference, L.F($"Citada no registro por programas ({weak.Select(r => r.Source).Distinct().Count()} lugar(es))"), -15));
         if (stale.Count > 0 && strong.Count == 0 && weak.Count == 0)
-            sig.Add(new(SignalKind.StaleReference, "O que apontava para cá já não existe mais (referências quebradas)", +10));
-        if (refs.Count == 0) sig.Add(new(SignalKind.Info, "Nada no sistema (inicialização, serviços, tarefas, atalhos, registro) aponta para esta pasta", +10));
+            sig.Add(new(SignalKind.StaleReference, L.T("O que apontava para cá já não existe mais (referências quebradas)"), +10));
+        if (refs.Count == 0) sig.Add(new(SignalKind.Info, L.T("Nada no sistema (inicialização, serviços, tarefas, atalhos, registro) aponta para esta pasta"), +10));
 
         // 3) Quando foi mexida
-        if (stats.Files == 0) sig.Add(new(SignalKind.Empty, e.IsFile ? "Arquivo vazio" : "Pasta vazia", +30));
+        if (stats.Files == 0) sig.Add(new(SignalKind.Empty, e.IsFile ? L.T("Arquivo vazio") : L.T("Pasta vazia"), +30));
         else
         {
             var days = (_now - stats.NewestWriteUtc).TotalDays;
-            if (days < 7) sig.Add(new(SignalKind.RecentlyModified, $"Arquivos modificados há {Math.Max(0, (int)days)} dia(s) — provavelmente em uso", -35));
-            else if (days < 30) sig.Add(new(SignalKind.RecentlyModified, $"Arquivos modificados há {(int)days} dias", -20));
-            else if (days < 90) sig.Add(new(SignalKind.RecentlyModified, $"Arquivos modificados há {(int)days} dias", -8));
-            else if (days >= 365) sig.Add(new(SignalKind.Dormant, $"Nada modificado há {(int)(days / 365)} ano(s) ou mais", +20));
-            else if (days >= 180) sig.Add(new(SignalKind.Dormant, $"Nada modificado há {(int)days} dias", +12));
-            else sig.Add(new(SignalKind.Info, $"Último arquivo modificado há {(int)days} dias", 0));
+            if (days < 7) sig.Add(new(SignalKind.RecentlyModified, L.F($"Arquivos modificados há {Math.Max(0, (int)days)} dia(s) — provavelmente em uso"), -35));
+            else if (days < 30) sig.Add(new(SignalKind.RecentlyModified, L.F($"Arquivos modificados há {(int)days} dias"), -20));
+            else if (days < 90) sig.Add(new(SignalKind.RecentlyModified, L.F($"Arquivos modificados há {(int)days} dias"), -8));
+            else if (days >= 365) sig.Add(new(SignalKind.Dormant, L.F($"Nada modificado há {(int)(days / 365)} ano(s) ou mais"), +20));
+            else if (days >= 180) sig.Add(new(SignalKind.Dormant, L.F($"Nada modificado há {(int)days} dias"), +12));
+            else sig.Add(new(SignalKind.Info, L.F($"Último arquivo modificado há {(int)days} dias"), 0));
         }
 
         // 4) O que tem dentro
         if (stats.Exes > 0 && refs.All(r => r.TargetExists) && e.Assoc != FolderAssoc.Removed)
-            sig.Add(new(SignalKind.LooksLikeProgram, $"Contém {stats.Exes} programa(s) (.exe) — parece uma instalação", -10));
-        if (CacheName.IsMatch(e.Name) || LooksLikeCache(e.Path)) sig.Add(new(SignalKind.CacheLike, "Parece cache/arquivos temporários (o programa recria sozinho)", +8));
+            sig.Add(new(SignalKind.LooksLikeProgram, L.F($"Contém {stats.Exes} programa(s) (.exe) — parece uma instalação"), -10));
+        if (CacheName.IsMatch(e.Name) || LooksLikeCache(e.Path)) sig.Add(new(SignalKind.CacheLike, L.T("Parece cache/arquivos temporários (o programa recria sozinho)"), +8));
 
         // Arquivo pessoal (documento, foto, vídeo, compactado…): nunca "certeza alta" — só você sabe se ainda serve.
         bool personal = (e.IsFile && PersonalExt.IsMatch(Path.GetExtension(e.Path))) || e.IsUserContent;
-        if (personal) sig.Add(new(SignalKind.Info, e.IsUserContent ? "Parecem ser arquivos seus (projeto/repositório) — confira você mesmo"
-                                                                   : "Parece um arquivo pessoal (documento, mídia ou compactado) — confira você mesmo", -40));
+        if (personal) sig.Add(new(SignalKind.Info, e.IsUserContent ? L.T("Parecem ser arquivos seus (projeto/repositório) — confira você mesmo")
+                                                                   : L.T("Parece um arquivo pessoal (documento, mídia ou compactado) — confira você mesmo"), -40));
 
         score += sig.Sum(s => s.Weight);
         score = Math.Clamp(score, 0, 100);
@@ -501,11 +501,11 @@ public sealed class UsageAnalyzer
         {
             var stats = File.Exists(folder) ? FolderStats.ForFile(folder) : FolderStats.Walk(folder, 5000);
             var users = LiveUse.ProcessesUsing(stats.SampleFiles);
-            if (users.Count > 0) reasons.Add($"{Path.GetFileName(folder)}: aberta agora por {string.Join(", ", users.Take(3))}");
+            if (users.Count > 0) reasons.Add(L.F($"{Path.GetFileName(folder)}: aberta agora por {string.Join(", ", users.Take(3))}"));
             var runner = (runningImages ?? LiveUse.RunningImages()).FirstOrDefault(r => PathUtil.IsUnderOrEqual(r, folder));
-            if (runner != null) reasons.Add($"{Path.GetFileName(folder)}: um programa em execução roda daqui ({Path.GetFileName(runner)})");
+            if (runner != null) reasons.Add(L.F($"{Path.GetFileName(folder)}: um programa em execução roda daqui ({Path.GetFileName(runner)})"));
             else if ((DateTime.UtcNow - stats.NewestWriteUtc).TotalMinutes < 30 && stats.Files > 0)
-                reasons.Add($"{Path.GetFileName(folder)}: arquivos modificados nos últimos 30 minutos");
+                reasons.Add(L.F($"{Path.GetFileName(folder)}: arquivos modificados nos últimos 30 minutos"));
         }
         catch (Exception swallowed) { Log.Swallowed(swallowed); }
         return reasons;

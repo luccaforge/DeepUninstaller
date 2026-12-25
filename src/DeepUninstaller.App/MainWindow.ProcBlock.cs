@@ -1,3 +1,4 @@
+using DeepUninstaller.Core.Util;
 using System.Windows;
 using System.Windows.Controls;
 using DeepUninstaller.Core.Processes;
@@ -28,7 +29,7 @@ public partial class MainWindow
         UpdateProcSelection();
         try
         {
-            ProcStatus.Text = groups.Count == 1 ? $"Procurando o que faz {groups[0].Name} reabrir…" : $"Procurando o que faz {groups.Count} programas reabrirem…";
+            ProcStatus.Text = groups.Count == 1 ? L.F($"Procurando o que faz {groups[0].Name} reabrir…") : L.F($"Procurando o que faz {groups.Count} programas reabrirem…");
             var plans = await Task.Run(() => groups.Select(ProcessBlocker.Plan).ToList());
             ProcStatus.Text = "";
 
@@ -41,12 +42,12 @@ public partial class MainWindow
             var skipped = plans.Where(p => p.Changes.Count == 0 && !plans.Any(o => o != p && o.Changes.Count > 0 && SharesTarget(o, p))).ToList();
             if (doable.Count == 0)
             {
-                Dialog.Info(this, "Nada para desativar",
+                Dialog.Info(this, L.T("Nada para desativar"),
                     string.Join("\n\n", plans.Select(p => $"{p.Name}: {string.Join(" ", p.Notes)}")), DialogKind.Warning);
                 return;
             }
 
-            var sb = new System.Text.StringBuilder("Vou mudar estas configurações do Windows:\n");
+            var sb = new System.Text.StringBuilder(L.T("Vou mudar estas configurações do Windows:\n"));
             foreach (var p in doable)
             {
                 sb.Append($"\n{p.Name}\n");
@@ -54,27 +55,27 @@ public partial class MainWindow
             }
             var notes = doable.SelectMany(p => p.Notes).Distinct().ToList();
             if (notes.Count > 0) sb.Append("\n" + string.Join("\n", notes) + "\n");
-            if (skipped.Count > 0) sb.Append($"\nSem nada para desativar (só serão encerrados): {string.Join(", ", skipped.Select(p => p.Name))}.\n");
-            sb.Append("\nAs mudanças continuam valendo mesmo com o DeepUninstaller fechado. Para desfazer, use “Processos bloqueados”.");
+            if (skipped.Count > 0) sb.Append(L.F($"\nSem nada para desativar (só serão encerrados): {string.Join(", ", skipped.Select(p => p.Name))}.\n"));
+            sb.Append(L.T("\nAs mudanças continuam valendo mesmo com o DeepUninstaller fechado. Para desfazer, use “Processos bloqueados”."));
             var msg = sb.ToString();
 
             if (App.Settings.DryRun)
             {
-                Dialog.Info(this, "Modo simulação", "Nada foi alterado. Com o modo simulação desligado, isto seria feito:\n\n" + msg, DialogKind.Info);
+                Dialog.Info(this, L.T("Modo simulação"), L.T("Nada foi alterado. Com o modo simulação desligado, isto seria feito:\n\n") + msg, DialogKind.Info);
                 return;
             }
-            var title = groups.Count == 1 ? $"Impedir {groups[0].Name} de reabrir?" : $"Impedir {groups.Count} programas de reabrir?";
-            if (!Dialog.Confirm(this, title, msg, "Bloquear e encerrar",
+            var title = groups.Count == 1 ? L.F($"Impedir {groups[0].Name} de reabrir?") : L.F($"Impedir {groups.Count} programas de reabrir?");
+            if (!Dialog.Confirm(this, title, msg, L.T("Bloquear e encerrar"),
                     kind: doable.Any(p => p.UsesImageBlock) ? DialogKind.Warning : DialogKind.Question)) return;
 
-            ProcStatus.Text = "Aplicando…";
+            ProcStatus.Text = L.T("Aplicando…");
             var recs = await Task.Run(() => doable.Select(ProcessBlocker.Apply).ToList());
             var ok = recs.Sum(r => r.Changes.Count(c => c.Applied));
             var failed = recs.SelectMany(r => r.Changes).Where(c => c.Error != null).ToList();
 
             if (ok == 0)
             {
-                ProcStatus.Text = "Não consegui aplicar nenhuma mudança: " + (failed.FirstOrDefault()?.Error ?? "erro desconhecido");
+                ProcStatus.Text = L.T("Não consegui aplicar nenhuma mudança: ") + (failed.FirstOrDefault()?.Error ?? L.T("erro desconhecido"));
                 return;
             }
 
@@ -90,9 +91,9 @@ public partial class MainWindow
             var applied = recs.Where(r => r.Changes.Any(c => c.Applied)).ToList();
             var reopened = await CheckReopenedAsync(applied, closeStarted, s => ProcStatus.Text = s);
             var held = applied.Count - reopened.Count;
-            var text = held > 0 ? $"{held} programa(s) bloqueado(s) e encerrado(s); não reabriram." : "";
-            if (closed is { StillOpen.Count: > 0 }) text += $" Ainda aberto(s) esperando você: {string.Join(", ", closed.StillOpen)}.";
-            if (failed.Count > 0) text += $" {failed.Count} falha(s) — veja em Processos bloqueados.";
+            var text = held > 0 ? L.F($"{held} programa(s) bloqueado(s) e encerrado(s); não reabriram.") : "";
+            if (closed is { StillOpen.Count: > 0 }) text += L.F($" Ainda aberto(s) esperando você: {string.Join(", ", closed.StillOpen)}.");
+            if (failed.Count > 0) text += L.F($" {failed.Count} falha(s) — veja em Processos bloqueados.");
 
             if (reopened.Count > 0) text += " " + await OfferStrongAsync(reopened);
             await LoadBlockedAsync();
@@ -101,7 +102,7 @@ public partial class MainWindow
         catch (Exception ex)
         {
             App.LogCrash(ex);
-            ProcStatus.Text = "Erro ao bloquear: " + ex.Message;
+            ProcStatus.Text = L.T("Erro ao bloquear: ") + ex.Message;
         }
         finally { _blockBusy = false; UpdateProcSelection(); }
     }
@@ -113,7 +114,7 @@ public partial class MainWindow
     /// <summary>Espera o Windows ter a chance de reabrir e devolve os que voltaram.</summary>
     private static async Task<List<BlockedProcess>> CheckReopenedAsync(List<BlockedProcess> recs, DateTime sinceUtc, Action<string> status)
     {
-        status("Conferindo se o bloqueio segurou…");
+        status(L.T("Conferindo se o bloqueio segurou…"));
         await Task.Delay(TimeSpan.FromSeconds(8));
         return await Task.Run(() => recs.Where(r => ProcessBlocker.ReopenedSince(r, sinceUtc)).ToList());
     }
@@ -126,30 +127,30 @@ public partial class MainWindow
         var doable = plans.Where(p => p.Changes.Count > 0).ToList();
         if (doable.Count == 0)
         {
-            Dialog.Info(this, "Ainda reabre", $"{names} reabriu mesmo com o bloqueio.\n\n" + string.Join("\n\n", plans.SelectMany(p => p.Notes).Distinct()), DialogKind.Warning);
-            return $"{names} reabriu e não há bloqueio mais forte seguro.";
+            Dialog.Info(this, L.T("Ainda reabre"), L.F($"{names} reabriu mesmo com o bloqueio.\n\n") + string.Join("\n\n", plans.SelectMany(p => p.Notes).Distinct()), DialogKind.Warning);
+            return L.F($"{names} reabriu e não há bloqueio mais forte seguro.");
         }
 
         var sb = new System.Text.StringBuilder(afterReopen
-            ? $"{names} reabriu: o Windows (ou outro programa) abre de novo mesmo com o bloqueio comum.\n\nBloqueio forte:\n"
-            : "Bloqueio forte — além do bloqueio comum, isto será feito:\n");
+            ? L.F($"{names} reabriu: o Windows (ou outro programa) abre de novo mesmo com o bloqueio comum.\n\nBloqueio forte:\n")
+            : L.T("Bloqueio forte — além do bloqueio comum, isto será feito:\n"));
         foreach (var p in doable)
         {
             sb.Append($"\n{p.Name}\n");
             foreach (var c in p.Changes) sb.Append($"  • {c.Title}\n");
         }
         sb.Append("\n" + string.Join("\n", doable.SelectMany(p => p.Notes).Distinct()));
-        sb.Append("\n\nTudo pode ser desfeito em “Processos bloqueados” → Restaurar.");
-        if (!Dialog.Confirm(this, "Aplicar bloqueio forte?", sb.ToString(), "Aplicar bloqueio forte", kind: DialogKind.Warning))
-            return $"{names} reabriu (bloqueio forte não aplicado).";
+        sb.Append(L.T("\n\nTudo pode ser desfeito em “Processos bloqueados” → Restaurar."));
+        if (!Dialog.Confirm(this, L.T("Aplicar bloqueio forte?"), sb.ToString(), L.T("Aplicar bloqueio forte"), kind: DialogKind.Warning))
+            return L.F($"{names} reabriu (bloqueio forte não aplicado).");
 
         var since = DateTime.UtcNow;
         var recs = await Task.Run(() => doable.Select(ProcessBlocker.Apply).ToList());
         var still = await CheckReopenedAsync(recs, since, s => ProcStatus.Text = s);
         var errors = doable.SelectMany(p => p.Changes).Where(c => c.Error != null).Select(c => c.Error).ToList();
-        if (still.Count == 0) return $"Bloqueio forte aplicado: {names} não reabriu.";
-        return $"Mesmo com o bloqueio forte, {string.Join(", ", still.Select(r => r.Name))} ainda reabriu" +
-               (errors.Count > 0 ? $" ({errors.Count} mudança(s) falharam: {errors[0]})." : ". Reinicie o PC para o Windows aplicar a política e confira de novo em Processos bloqueados.");
+        if (still.Count == 0) return L.F($"Bloqueio forte aplicado: {names} não reabriu.");
+        return L.F($"Mesmo com o bloqueio forte, {string.Join(", ", still.Select(r => r.Name))} ainda reabriu") +
+               (errors.Count > 0 ? L.F($" ({errors.Count} mudança(s) falharam: {errors[0]}).") : L.T(". Reinicie o PC para o Windows aplicar a política e confira de novo em Processos bloqueados."));
     }
 
     // ---------------- Página "Processos bloqueados" ----------------
@@ -165,7 +166,7 @@ public partial class MainWindow
         BlockedList.Visibility = BlockedDetail.Visibility;
         NavProcBlockCount.Text = list.Count > 0 ? list.Count.ToString() : "";
         var undone = list.Count(r => r.Undone);
-        BlockedStatus.Text = undone > 0 ? $"{undone} programa(s) desfizeram parte do bloqueio (provavelmente ao atualizar). Use “Bloquear de novo”." : "";
+        BlockedStatus.Text = undone > 0 ? L.F($"{undone} programa(s) desfizeram parte do bloqueio (provavelmente ao atualizar). Use “Bloquear de novo”.") : "";
         UpdateBlockedSelection();
     }
 
@@ -178,24 +179,46 @@ public partial class MainWindow
         BlockedPath.Text = r?.ExePath ?? "";
         BlockedRestoreBtn.IsEnabled = r != null && !_blockBusy;
         BlockedReapplyBtn.IsEnabled = r is { Undone: true } && !_blockBusy;
+        BlockedForgetBtn.IsEnabled = r != null && !_blockBusy;
         BlockedStrongBtn.IsEnabled = r is { Strong: false } && !_blockBusy;
     }
 
     private async void BlockedRestore_Click(object sender, RoutedEventArgs e)
     {
         if (_blockBusy || BlockedList.SelectedItem is not BlockedProcess r) return;
-        if (!Dialog.Confirm(this, $"Restaurar {r.Name}?",
-                "Todas as configurações mudadas voltam a ser como eram. O programa volta a poder iniciar sozinho (ele não é aberto agora; abre na próxima vez que o Windows ou o programa quiser).",
-                "Restaurar")) return;
+        if (!Dialog.Confirm(this, L.F($"Restaurar {r.Name}?"),
+                L.T("Todas as configurações mudadas voltam a ser como eram. O programa volta a poder iniciar sozinho (ele não é aberto agora; abre na próxima vez que o Windows ou o programa quiser)."),
+                L.T("Restaurar"))) return;
         _blockBusy = true;
         UpdateBlockedSelection();
         try
         {
             var errors = await Task.Run(() => ProcessBlocker.Restore(r));
             await LoadBlockedAsync();
-            BlockedStatus.Text = errors.Count == 0 ? $"{r.Name} restaurado." : $"{r.Name}: {errors.Count} item(ns) não puderam ser restaurados. {errors[0]}";
+            BlockedStatus.Text = errors.Count == 0 ? L.F($"{r.Name} restaurado.") : L.F($"{r.Name}: {errors.Count} item(ns) não puderam ser restaurados. {errors[0]} Se o programa não existe mais, use “Esquecer”.");
         }
-        catch (Exception ex) { App.LogCrash(ex); BlockedStatus.Text = "Erro ao restaurar: " + ex.Message; }
+        catch (Exception ex) { App.LogCrash(ex); BlockedStatus.Text = L.T("Erro ao restaurar: ") + ex.Message; }
+        finally { _blockBusy = false; UpdateBlockedSelection(); }
+    }
+
+    /// <summary>Tira da lista sem mexer no Windows: para programas que já saíram do PC ou bloqueios que não dá mais para desfazer.</summary>
+    private async void BlockedForget_Click(object sender, RoutedEventArgs e)
+    {
+        if (_blockBusy || BlockedList.SelectedItem is not BlockedProcess r) return;
+        var active = r.Changes.Where(c => c.Applied && c.StillApplied).ToList();
+        var msg = active.Count == 0
+            ? L.T("Nada do que foi mudado continua valendo, então ele só sai da lista.")
+            : L.T("Ele sai da lista, mas estas mudanças CONTINUAM valendo no Windows, e o DeepUninstaller não vai mais saber desfazê-las:\n\n") +
+              string.Join("\n", active.Take(8).Select(c => "• " + c.Title)) + L.T("\n\nSe o programa ainda está instalado, prefira “Restaurar”.");
+        if (!Dialog.Confirm(this, L.F($"Esquecer {r.Name}?"), msg, L.T("Esquecer"), kind: active.Count == 0 ? DialogKind.Question : DialogKind.Warning)) return;
+        _blockBusy = true;
+        try
+        {
+            await Task.Run(() => ProcessBlocker.Forget(r));
+            await LoadBlockedAsync();
+            BlockedStatus.Text = L.F($"{r.Name} saiu da lista.");
+        }
+        catch (Exception ex) { App.LogCrash(ex); BlockedStatus.Text = L.T("Erro: ") + ex.Message; }
         finally { _blockBusy = false; UpdateBlockedSelection(); }
     }
 
@@ -209,9 +232,9 @@ public partial class MainWindow
             if (App.Settings.DryRun)
             {
                 var plan = await Task.Run(() => ProcessBlocker.StrongPlan(r));
-                var what = plan.Changes.Count == 0 ? "Nada: não há bloqueio forte seguro para este programa."
+                var what = plan.Changes.Count == 0 ? L.T("Nada: não há bloqueio forte seguro para este programa.")
                     : "• " + string.Join("\n• ", plan.Changes.Select(c => c.Title));
-                Dialog.Info(this, "Modo simulação", "Nada foi alterado. Com o modo simulação desligado, isto seria feito:\n\n" +
+                Dialog.Info(this, L.T("Modo simulação"), L.T("Nada foi alterado. Com o modo simulação desligado, isto seria feito:\n\n") +
                     what + "\n\n" + string.Join("\n", plan.Notes), DialogKind.Info);
                 return;
             }
@@ -220,7 +243,7 @@ public partial class MainWindow
             await LoadBlockedAsync();
             BlockedStatus.Text = keep;
         }
-        catch (Exception ex) { App.LogCrash(ex); BlockedStatus.Text = "Erro: " + ex.Message; }
+        catch (Exception ex) { App.LogCrash(ex); BlockedStatus.Text = L.T("Erro: ") + ex.Message; }
         finally { _blockBusy = false; UpdateBlockedSelection(); }
     }
 
@@ -233,9 +256,9 @@ public partial class MainWindow
         {
             await Task.Run(() => ProcessBlocker.Reapply(r));
             await LoadBlockedAsync();
-            BlockedStatus.Text = $"{r.Name} bloqueado de novo.";
+            BlockedStatus.Text = L.F($"{r.Name} bloqueado de novo.");
         }
-        catch (Exception ex) { App.LogCrash(ex); BlockedStatus.Text = "Erro: " + ex.Message; }
+        catch (Exception ex) { App.LogCrash(ex); BlockedStatus.Text = L.T("Erro: ") + ex.Message; }
         finally { _blockBusy = false; UpdateBlockedSelection(); }
     }
 }

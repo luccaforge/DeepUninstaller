@@ -136,10 +136,10 @@ public static class UnelevatedLauncher
     /// <summary>Inicia a linha de comando como o usuário da sessão. Devolve o processo (para esperar terminar), ou null se ele já terminou.</summary>
     public static Process? Start(string commandLine, string? workingDirectory)
     {
-        var explorer = FindShellProcess() ?? throw new InvalidOperationException("O Explorer (área de trabalho) não está aberto — não dá para rodar o desinstalador sem privilégio de administrador.");
+        var explorer = FindShellProcess() ?? throw new InvalidOperationException(L.T("O Explorer (área de trabalho) não está aberto — não dá para rodar o desinstalador sem privilégio de administrador."));
         EnableDebugPrivilege();
         var hParent = OpenProcess(PROCESS_CREATE_PROCESS | PROCESS_QUERY_INFORMATION, false, explorer.Id);
-        if (hParent == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error(), "Sem acesso ao Explorer");
+        if (hParent == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error(), L.T("Sem acesso ao Explorer"));
         var attrList = IntPtr.Zero;
         var parentBuf = IntPtr.Zero;
         var env = IntPtr.Zero;
@@ -167,7 +167,7 @@ public static class UnelevatedLauncher
             var cwd = !string.IsNullOrEmpty(workingDirectory) && Directory.Exists(workingDirectory) ? workingDirectory : null;
             if (!CreateProcessW(null, new System.Text.StringBuilder(commandLine), IntPtr.Zero, IntPtr.Zero, false,
                     EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT, env, cwd, ref si, out var pi))
-                throw new Win32Exception(Marshal.GetLastWin32Error(), "Falha ao iniciar o desinstalador sem privilégio");
+                throw new Win32Exception(Marshal.GetLastWin32Error(), L.T("Falha ao iniciar o desinstalador sem privilégio"));
             CloseHandle(pi.hThread);
             try { return Process.GetProcessById(pi.dwProcessId); }
             catch (ArgumentException) { return null; } // já terminou

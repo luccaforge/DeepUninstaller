@@ -14,7 +14,7 @@ public static class Format
         string[] u = { "B", "KB", "MB", "GB", "TB" };
         double v = b; int i = 0;
         while (v >= 1024 && i < u.Length - 1) { v /= 1024; i++; }
-        return $"{v.ToString(i == 0 ? "0" : "0.0", CultureInfo.GetCultureInfo("pt-BR"))} {u[i]}";
+        return $"{v.ToString(i == 0 ? "0" : "0.0", L.Culture)} {u[i]}";
     }
 }
 
@@ -354,10 +354,13 @@ public static class ProcUtil
         try
         {
             Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
-            return Encoding.GetEncoding(CultureInfo.CurrentCulture.TextInfo.OEMCodePage);
+            // O codepage do console vem do idioma do SISTEMA, não do formato regional do usuário (podem ser diferentes).
+            return Encoding.GetEncoding((int)GetOEMCP());
         }
         catch { return Encoding.UTF8; }
     });
+
+    [DllImport("kernel32.dll")] private static extern uint GetOEMCP();
     public static Encoding OemEncoding => Oem.Value;
 
     public static bool IsRunning(params string[] names) =>

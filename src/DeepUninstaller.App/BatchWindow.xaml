@@ -1,0 +1,127 @@
+<Window x:Class="DeepUninstaller.App.BatchWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:c="clr-namespace:DeepUninstaller.App.Controls"
+        Icon="icon.ico" Title="{c:T 'Desinstalar vários programas'}" Height="780" Width="1080" MinWidth="900" MinHeight="600"
+        WindowStartupLocation="CenterOwner" Background="{StaticResource Bg}" WindowStyle="None"
+        FontFamily="Segoe UI" FontSize="13" Foreground="{StaticResource Text}">
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="38" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False"/>
+    </WindowChrome.WindowChrome>
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="38"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <c:TitleBar/>
+        <DockPanel Grid.Row="1" Margin="32,4,32,18">
+            <Border DockPanel.Dock="Right" x:Name="DryRunBadge" CornerRadius="14" Padding="14,6" VerticalAlignment="Center" Background="{StaticResource CautionSoft}" BorderBrush="{StaticResource CautionBorder}" BorderThickness="1">
+                <TextBlock Text="{c:T 'MODO SIMULAÇÃO — nada será apagado'}" Foreground="{StaticResource CautionText}" FontWeight="Bold" FontSize="12"/>
+            </Border>
+            <StackPanel>
+                <TextBlock x:Name="HeadTitle" Style="{StaticResource H1}" TextTrimming="CharacterEllipsis"/>
+                <TextBlock x:Name="HeadText" Style="{StaticResource Muted}" FontSize="13.5" Margin="0,2,0,0"/>
+                <ContentControl x:Name="Busy" Style="{StaticResource BusyBar}" Margin="0,12,0,0" Visibility="Collapsed"/>
+            </StackPanel>
+        </DockPanel>
+
+        <Grid Grid.Row="2" Margin="32,0">
+            <!-- Programas: opções, andamento e resultado -->
+            <Grid x:Name="AppsPanel">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <ListBox x:Name="AppsList" Style="{StaticResource CardList}" ItemContainerStyle="{StaticResource CardItem}" Padding="0,0,6,0">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <DockPanel>
+                                <Border DockPanel.Dock="Left" Width="38" Height="38" CornerRadius="10" Background="{StaticResource AccentSoft}" Margin="0,0,14,0">
+                                    <Grid>
+                                        <TextBlock Text="{Binding Item.Initial}" FontSize="16" FontWeight="Bold" Foreground="{StaticResource AccentText}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        <Image Source="{Binding Item.Icon}" Width="28" Height="28" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                    </Grid>
+                                </Border>
+                                <TextBlock DockPanel.Dock="Right" Text="{Binding Item.SizeLabel}" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" Margin="12,0,0,0"/>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Item.Name}" FontWeight="SemiBold" FontSize="14" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock Text="{Binding Status}" FontSize="12" Foreground="{Binding StatusBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+                <Border x:Name="OptionsPanel" Grid.Column="1" Width="350" Margin="16,0,0,0" Style="{StaticResource CardBorder}" VerticalAlignment="Top">
+                    <StackPanel>
+                        <TextBlock Text="{c:T 'Como remover'}" Style="{StaticResource H2}" Margin="0,0,0,12"/>
+                        <CheckBox x:Name="NativeBox" Style="{StaticResource Switch}" IsChecked="True" Margin="0,0,0,14">
+                            <TextBlock Text="{c:T 'Executar o desinstalador de cada programa'}" TextWrapping="Wrap"/>
+                        </CheckBox>
+                        <CheckBox x:Name="SilentBox" Style="{StaticResource Switch}" IsChecked="True" Margin="0,0,0,14">
+                            <TextBlock Text="{c:T 'Sem perguntas, quando o desinstalador permite'}" TextWrapping="Wrap"/>
+                        </CheckBox>
+                        <CheckBox x:Name="RestorePointBox" Style="{StaticResource Switch}" Margin="0,0,0,14">
+                            <TextBlock Text="{c:T 'Criar ponto de restauração do Windows antes'}" TextWrapping="Wrap"/>
+                        </CheckBox>
+                        <TextBlock Style="{StaticResource Muted}" FontSize="12" Text="{c:T 'Um programa de cada vez. No fim, você revisa as sobras de todos juntos, e cada programa vira uma remoção separada na quarentena.'}"/>
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <!-- Revisão das sobras -->
+            <ListBox x:Name="FindingsList" Style="{StaticResource CardList}" ItemContainerStyle="{StaticResource CardItem}" VirtualizingPanel.IsVirtualizingWhenGrouping="True" Padding="0,0,6,0" Visibility="Collapsed">
+                <ListBox.GroupStyle>
+                    <GroupStyle>
+                        <GroupStyle.HeaderTemplate>
+                            <DataTemplate>
+                                <StackPanel Orientation="Horizontal" Margin="4,12,0,8">
+                                    <TextBlock Text="{Binding Name}" FontWeight="Bold" FontSize="14" Foreground="{StaticResource AccentText}"/>
+                                    <Border Style="{StaticResource Pill}" Background="{StaticResource AccentSoft}" Margin="10,0,0,0" Padding="7,0">
+                                        <TextBlock Text="{Binding ItemCount}" FontSize="11" Foreground="{StaticResource AccentText}"/>
+                                    </Border>
+                                </StackPanel>
+                            </DataTemplate>
+                        </GroupStyle.HeaderTemplate>
+                    </GroupStyle>
+                </ListBox.GroupStyle>
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <Grid ToolTip="{Binding Tooltip}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="30"/>
+                                <ColumnDefinition Width="92"/>
+                                <ColumnDefinition Width="30"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="80"/>
+                            </Grid.ColumnDefinitions>
+                            <CheckBox IsChecked="{Binding IsChecked, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanCheck}" VerticalAlignment="Center"/>
+                            <Border Grid.Column="1" Style="{StaticResource Pill}" Background="{Binding RiskSoft}" BorderBrush="{Binding RiskBrush}" BorderThickness="1">
+                                <TextBlock Text="{Binding RiskLabel}" FontSize="11" FontWeight="SemiBold" Foreground="{Binding RiskBrush}"/>
+                            </Border>
+                            <TextBlock Grid.Column="2" Text="{Binding KindGlyph}" Style="{StaticResource Glyph}" Foreground="{StaticResource MutedBrush}" ToolTip="{Binding KindLabel}"/>
+                            <StackPanel Grid.Column="3" Margin="4,0,10,0" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding DisplayPath}" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock Text="{Binding ReasonLine}" TextTrimming="CharacterEllipsis" FontSize="11.5" Foreground="{StaticResource MutedBrush}" Margin="0,1,0,0"/>
+                            </StackPanel>
+                            <TextBlock Grid.Column="4" Text="{Binding SizeLabel}" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}"/>
+                        </Grid>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+        </Grid>
+
+        <DockPanel Grid.Row="3" Margin="32,16,32,22">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <Button x:Name="SelectSafeBtn" Style="{StaticResource GhostBtn}" Content="{c:T 'Marcar os seguros'}" Click="SelectSafe_Click" Visibility="Collapsed"/>
+                <Button x:Name="SelectNoneBtn" Style="{StaticResource GhostBtn}" Content="{c:T 'Desmarcar tudo'}" Click="SelectNone_Click" Visibility="Collapsed"/>
+                <Button x:Name="ReportBtn" Content="{c:T 'Exportar relatório'}" Click="Report_Click" Visibility="Collapsed"/>
+                <Button x:Name="SkipBtn" Content="{c:T 'Pular este'}" Click="Skip_Click" Visibility="Collapsed" ToolTip="{c:T 'Deixa de esperar este desinstalador e passa para o próximo programa'}"/>
+                <Button x:Name="CancelBtn" Style="{StaticResource GhostBtn}" Content="{c:T 'Cancelar'}" Click="Cancel_Click"/>
+                <Button x:Name="MainBtn" Style="{StaticResource PrimaryBtn}" Content="{c:T 'Desinstalar'}" Click="Main_Click" Padding="26,11"/>
+            </StackPanel>
+            <TextBlock x:Name="FootText" Style="{StaticResource Muted}" VerticalAlignment="Center"/>
+        </DockPanel>
+    </Grid>
+</Window>

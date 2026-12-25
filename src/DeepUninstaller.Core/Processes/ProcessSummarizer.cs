@@ -52,7 +52,7 @@ public static class ProcessSummarizer
             && parent.Verdict is not (ProcVerdict.Critical or ProcVerdict.Suspicious))
             return OwnerOf(parent, depth + 1) ?? "app:" + Norm(parent.ExeName);
 
-        if (g.WindowsComponent) return "win:" + (g.Role is ProcRole.Shell ? "Interface do Windows" : g.Services.Count > 0 ? "Serviços do Windows" : "Componentes do Windows");
+        if (g.WindowsComponent) return "win:" + (g.Role is ProcRole.Shell ? L.T("Interface do Windows") : g.Services.Count > 0 ? L.T("Serviços do Windows") : L.T("Componentes do Windows"));
 
         if (!Interpreters.Contains(n) && !string.IsNullOrWhiteSpace(g.Company)
             && !g.Company!.Contains("Microsoft", StringComparison.OrdinalIgnoreCase))
@@ -106,16 +106,16 @@ public static class ProcessSummarizer
         g.Signals.AddRange(main.Signals);
         var names = members.Select(m => m.Name).Distinct().ToList();
         g.WhatItIs = (owner.StartsWith("win:")
-                ? $"Reúne {members.Count} itens do Windows ({string.Join(", ", names.Take(5))}{(names.Count > 5 ? $" e mais {names.Count - 5}" : "")})."
-                : $"Reúne {members.Count} programas relacionados: {string.Join(", ", names.Take(5))}{(names.Count > 5 ? $" e mais {names.Count - 5}" : "")}.")
+                ? L.F($"Reúne {members.Count} itens do Windows ({string.Join(", ", names.Take(5))}{(names.Count > 5 ? L.F($" e mais {names.Count - 5}") : "")}).")
+                : L.F($"Reúne {members.Count} programas relacionados: {string.Join(", ", names.Take(5))}{(names.Count > 5 ? L.F($" e mais {names.Count - 5}") : "")}."))
             + " " + main.WhatItIs;
-        g.WhyHere.Add($"Modo resumido: {members.Count} programas ({g.Procs.Count} processos) agrupados numa linha. Desligue o modo para ver cada um.");
+        g.WhyHere.Add(L.F($"Modo resumido: {members.Count} programas ({g.Procs.Count} processos) agrupados numa linha. Desligue o modo para ver cada um."));
         foreach (var m in members.Take(8)) g.WhyHere.Add($"{m.Name} — {Format.Bytes(m.Memory)}");
-        if (members.Count > 8) g.WhyHere.Add($"…e mais {members.Count - 8}.");
+        if (members.Count > 8) g.WhyHere.Add(L.F($"…e mais {members.Count - 8}."));
         g.Dependents.AddRange(members.SelectMany(m => m.Dependents).Distinct().Take(4));
         g.DependsOn.AddRange(members.SelectMany(m => m.DependsOn).Distinct().Take(4));
         var cons = members.Select(m => m.Consequence).Where(c => c.Length > 0).Distinct().Take(3).ToList();
-        g.Consequence = (g.Verdict == ProcVerdict.Critical ? "" : $"Encerra os {members.Count} programas do grupo. ") + string.Join(" ", cons);
+        g.Consequence = (g.Verdict == ProcVerdict.Critical ? "" : L.F($"Encerra os {members.Count} programas do grupo. ")) + string.Join(" ", cons);
         return g;
     }
 

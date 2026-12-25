@@ -106,7 +106,7 @@ public sealed class InstallWatcher : IDisposable
         try
         {
             _startTrace = new System.Management.ManagementEventWatcher(
-                new System.Management.WqlEventQuery("SELECT ProcessName FROM Win32_ProcessStartTrace"));
+                StartQuery());
             _startTrace.EventArrived += (_, e) =>
             {
                 try
@@ -126,6 +126,9 @@ public sealed class InstallWatcher : IDisposable
         }
         _ = Task.Run(Loop);
     }
+
+    /// <summary>EventQuery, e não WqlEventQuery: esse tenta ler o SELECT como nome de classe e falha com "Parâmetro inválido".</summary>
+    internal static System.Management.EventQuery StartQuery() => new("WQL", "SELECT ProcessName FROM Win32_ProcessStartTrace");
 
     /// <summary>Filtro rápido só pelo nome (a confirmação com caminho e linha de comando vem no Scan).</summary>
     internal static bool LooksLikeInstaller(string name) =>
@@ -169,7 +172,7 @@ public sealed class InstallWatcher : IDisposable
             _label = InstallerDetector.Label(first.name, first.cmd);
         }
         _startTask = InstallMonitor.StartAsync(_label!, null, _cts.Token, auto: true);
-        Started?.Invoke(this, new WatcherEventArgs { Message = $"Instalação detectada (“{_label}”). Monitorando…" });
+        Started?.Invoke(this, new WatcherEventArgs { Message = L.F($"Instalação detectada (“{_label}”). Monitorando…") });
     }
 
     /// <summary>Conclui agora (também usado pelo botão "Já instalei" quando a captura é automática).</summary>
@@ -187,10 +190,10 @@ public sealed class InstallWatcher : IDisposable
             try { if (_startTask != null) await _startTask; } catch (Exception swallowed) { Log.Swallowed(swallowed); }
             if (InstallMonitor.HasPending) trace = await InstallMonitor.FinishAsync(progress);
             msg = trace != null
-                ? $"Rastro “{trace.Name}” salvo com {trace.Items.Count} item(ns). Será usado sozinho quando você remover esse programa."
-                : "O instalador terminou, mas nada de novo foi instalado. Nenhum rastro salvo.";
+                ? L.F($"Rastro “{trace.Name}” salvo com {trace.Items.Count} item(ns). Será usado sozinho quando você remover esse programa.")
+                : L.T("O instalador terminou, mas nada de novo foi instalado. Nenhum rastro salvo.");
         }
-        catch (Exception ex) { msg = "Não foi possível concluir o monitoramento: " + ex.Message; InstallMonitor.CancelPending(); }
+        catch (Exception ex) { msg = L.T("Não foi possível concluir o monitoramento: ") + ex.Message; InstallMonitor.CancelPending(); }
         finally { Reset(); }
         Finished?.Invoke(this, new WatcherEventArgs { Message = msg, Trace = trace });
     }
@@ -201,7 +204,7 @@ public sealed class InstallWatcher : IDisposable
         try { if (_startTask != null) await _startTask; } catch (Exception swallowed) { Log.Swallowed(swallowed); }
         InstallMonitor.CancelPending();
         Reset();
-        Finished?.Invoke(this, new WatcherEventArgs { Message = "Monitoramento cancelado." });
+        Finished?.Invoke(this, new WatcherEventArgs { Message = L.T("Monitoramento cancelado.") });
     }
 
     private void Reset() { lock (_gate) { IsCapturing = false; _finishing = false; _startTask = null; _label = null; _quiet = 0; } }

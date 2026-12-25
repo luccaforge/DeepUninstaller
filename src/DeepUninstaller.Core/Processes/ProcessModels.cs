@@ -35,10 +35,10 @@ public sealed class ServiceInfo
 
     public string StartModeLabel => StartMode switch
     {
-        "Auto" => "automático",
+        "Auto" => L.T("automático"),
         "Manual" => "manual",
-        "Disabled" => "desativado",
-        "Boot" or "System" => "do sistema",
+        "Disabled" => L.T("desativado"),
+        "Boot" or "System" => L.T("do sistema"),
         _ => StartMode.ToLowerInvariant(),
     };
 }
@@ -94,7 +94,7 @@ public sealed class ProcGroup
     public string? ExePath;
     public string? Company;
     public string? Description;
-    public string Category = "Programa";
+    public string Category = L.T("Programa");
     public List<ProcInfo> Procs = new();
 
     public long Memory;
@@ -135,6 +135,8 @@ public sealed class ProcGroup
     /// <summary>Componente da Microsoft que roda da pasta do Windows.</summary>
     internal bool WindowsComponent;
     internal ProcGroup? Parent;
+    /// <summary>Quem abriu este programa (null = o Windows, ou já fechou).</summary>
+    public ProcGroup? OpenedBy => Parent;
     internal readonly HashSet<ProcGroup> Children = new();
     internal readonly HashSet<ProcGroup> NeededBy = new();
     internal readonly HashSet<ProcGroup> Needs = new();
@@ -146,22 +148,22 @@ public sealed class ProcGroup
 
     public string VerdictLabel => Verdict switch
     {
-        ProcVerdict.Critical => "Essencial",
-        ProcVerdict.Suspicious => "Suspeito",
-        ProcVerdict.Keep => "Manter",
-        ProcVerdict.Useful => "Neutro",
-        ProcVerdict.Optional => "Dispensável",
-        _ => "Desperdício de RAM",
+        ProcVerdict.Critical => L.T("Essencial"),
+        ProcVerdict.Suspicious => L.T("Suspeito"),
+        ProcVerdict.Keep => L.T("Manter"),
+        ProcVerdict.Useful => L.T("Neutro"),
+        ProcVerdict.Optional => L.T("Dispensável"),
+        _ => L.T("Desperdício de RAM"),
     };
 
     public string VerdictHint => Verdict switch
     {
-        ProcVerdict.Critical => "Não dá para encerrar: o Windows depende dele.",
-        ProcVerdict.Suspicious => "Nome de processo do Windows rodando de fora da pasta do sistema. Investigue.",
-        ProcVerdict.Keep => "Em uso agora, ou algo que você usa depende dele.",
-        ProcVerdict.Useful => "Não atrapalha e pode ser necessário. Só feche se souber o que é.",
-        ProcVerdict.Optional => "Pode fechar sem perder nada importante.",
-        _ => "Dispensável e pesado: fechar devolve RAM de verdade.",
+        ProcVerdict.Critical => L.T("Não dá para encerrar: o Windows depende dele."),
+        ProcVerdict.Suspicious => L.T("Nome de processo do Windows rodando de fora da pasta do sistema. Investigue."),
+        ProcVerdict.Keep => L.T("Em uso agora, ou algo que você usa depende dele."),
+        ProcVerdict.Useful => L.T("Não atrapalha e pode ser necessário. Só feche se souber o que é."),
+        ProcVerdict.Optional => L.T("Pode fechar sem perder nada importante."),
+        _ => L.T("Dispensável e pesado: fechar devolve RAM de verdade."),
     };
 
     /// <summary>O motivo mais forte, na direção do veredito (para mostrar na lista).</summary>

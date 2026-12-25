@@ -99,13 +99,13 @@ public static class ProtectionList
         AT(Path.Combine(KnownDirs.Local, @"Microsoft\Windows\WER\ReportArchive"));
         AT(Path.Combine(KnownDirs.Local, @"Microsoft\Windows\WER\ReportQueue"));
 
-        DT(Path.Combine(KnownDirs.Local, "Microsoft"), "Pasta de componentes da Microsoft/Windows");
-        DT(Path.Combine(KnownDirs.Roaming, "Microsoft"), "Pasta de componentes da Microsoft/Windows");
-        DT(Path.Combine(KnownDirs.Local, "Packages"), "Pasta de aplicativos da Microsoft Store");
-        DT(Path.Combine(KnownDirs.ProgramFiles, "dotnet"), "Runtime .NET compartilhado");
-        DT(Path.Combine(KnownDirs.ProgramFilesX86, "dotnet"), "Runtime .NET compartilhado");
-        DT(Path.Combine(KnownDirs.CommonFiles, "microsoft shared"), "Componentes compartilhados da Microsoft");
-        DT(Path.Combine(KnownDirs.CommonFilesX86, "microsoft shared"), "Componentes compartilhados da Microsoft");
+        DT(Path.Combine(KnownDirs.Local, "Microsoft"), L.T("Pasta de componentes da Microsoft/Windows"));
+        DT(Path.Combine(KnownDirs.Roaming, "Microsoft"), L.T("Pasta de componentes da Microsoft/Windows"));
+        DT(Path.Combine(KnownDirs.Local, "Packages"), L.T("Pasta de aplicativos da Microsoft Store"));
+        DT(Path.Combine(KnownDirs.ProgramFiles, "dotnet"), L.T("Runtime .NET compartilhado"));
+        DT(Path.Combine(KnownDirs.ProgramFilesX86, "dotnet"), L.T("Runtime .NET compartilhado"));
+        DT(Path.Combine(KnownDirs.CommonFiles, "microsoft shared"), L.T("Componentes compartilhados da Microsoft"));
+        DT(Path.Combine(KnownDirs.CommonFilesX86, "microsoft shared"), L.T("Componentes compartilhados da Microsoft"));
         foreach (var pf in new[] { KnownDirs.ProgramFiles, KnownDirs.ProgramFilesX86 })
         {
             foreach (var d in PathUtil.Dirs(pf))
@@ -114,7 +114,7 @@ public static class ProtectionList
                 if (leaf.StartsWith("Windows ", StringComparison.OrdinalIgnoreCase) || leaf.Equals("Microsoft.NET", StringComparison.OrdinalIgnoreCase)
                     || leaf.Equals("Reference Assemblies", StringComparison.OrdinalIgnoreCase) || leaf.Equals("Windows Kits", StringComparison.OrdinalIgnoreCase)
                     || leaf.Equals("Internet Explorer", StringComparison.OrdinalIgnoreCase) || leaf.Equals("Microsoft Update Health Tools", StringComparison.OrdinalIgnoreCase))
-                    DT(d, "Componente do Windows");
+                    DT(d, L.T("Componente do Windows"));
             }
         }
 
@@ -126,9 +126,9 @@ public static class ProtectionList
             BE(Path.Combine(steam, "userdata"));
             foreach (var u in PathUtil.Dirs(Path.Combine(steam, "userdata"))) BE(u);
             BE(Path.Combine(steam, "appcache")); BE(Path.Combine(steam, "appcache", "stats"));
-            DT(Path.Combine(steam, "config"), "Configuração da Steam");
-            DT(Path.Combine(steam, "bin"), "Arquivos da Steam");
-            DT(Path.Combine(steam, "package"), "Arquivos da Steam");
+            DT(Path.Combine(steam, "config"), L.T("Configuração da Steam"));
+            DT(Path.Combine(steam, "bin"), L.T("Arquivos da Steam"));
+            DT(Path.Combine(steam, "package"), L.T("Arquivos da Steam"));
         }
         foreach (var lib in SteamLocator.Libraries())
         {
@@ -136,8 +136,8 @@ public static class ProtectionList
             foreach (var sub in new[] { "steamapps", @"steamapps\common", @"steamapps\workshop", @"steamapps\workshop\content", @"steamapps\shadercache",
                          @"steamapps\compatdata", @"steamapps\downloading", @"steamapps\temp", @"steamapps\sourcemods" })
                 BE(Path.Combine(lib, sub));
-            DT(Path.Combine(lib, @"steamapps\common\Steamworks Shared"), "Redistribuíveis compartilhados por todos os jogos da Steam");
-            DT(Path.Combine(lib, @"steamapps\common\Steam Controller Configs"), "Configurações de controle da Steam");
+            DT(Path.Combine(lib, @"steamapps\common\Steamworks Shared"), L.T("Redistribuíveis compartilhados por todos os jogos da Steam"));
+            DT(Path.Combine(lib, @"steamapps\common\Steam Controller Configs"), L.T("Configurações de controle da Steam"));
         }
         foreach (var p in new[]
         {
@@ -160,11 +160,11 @@ public static class ProtectionList
     {
         var d = Data;
         var p = PathUtil.Normalize(path) ?? path;
-        if (d.BlockedExact.Contains(p)) return (true, "Pasta essencial do sistema ou do launcher");
+        if (d.BlockedExact.Contains(p)) return (true, L.T("Pasta essencial do sistema ou do launcher"));
         // Contém alguma raiz protegida (ex.: uma pasta que contém a biblioteca da Steam)
-        foreach (var e in d.BlockedExact) if (e.Length > 3 && PathUtil.IsStrictlyUnder(e, p)) return (true, $"Contém a pasta protegida {e}");
+        foreach (var e in d.BlockedExact) if (e.Length > 3 && PathUtil.IsStrictlyUnder(e, p)) return (true, L.F($"Contém a pasta protegida {e}"));
         if (d.AllowedTree.Any(a => PathUtil.IsStrictlyUnder(p, a))) return (false, null);
-        foreach (var t in d.BlockedTree) if (PathUtil.IsUnderOrEqual(p, t)) return (true, "Dentro de uma pasta protegida do Windows");
+        foreach (var t in d.BlockedTree) if (PathUtil.IsUnderOrEqual(p, t)) return (true, L.T("Dentro de uma pasta protegida do Windows"));
         foreach (var (root, why) in d.DangerTree) if (PathUtil.IsUnderOrEqual(p, root)) return (false, why);
         return (false, null);
     }
@@ -204,16 +204,16 @@ public static class ProtectionList
         var k = keyPath.TrimEnd('\\');
         if (!isValue)
         {
-            if (BlockedKeysExact.Any(b => b.Equals(k, StringComparison.OrdinalIgnoreCase))) return (true, "Chave essencial do registro");
-            foreach (var root in UninstallRoots.All) if (k.Equals(root, StringComparison.OrdinalIgnoreCase)) return (true, "Raiz das entradas de desinstalação");
-            if (k.StartsWith(@"HKLM\SYSTEM", StringComparison.OrdinalIgnoreCase)) return (true, "Configuração do sistema (HKLM\\SYSTEM)");
+            if (BlockedKeysExact.Any(b => b.Equals(k, StringComparison.OrdinalIgnoreCase))) return (true, L.T("Chave essencial do registro"));
+            foreach (var root in UninstallRoots.All) if (k.Equals(root, StringComparison.OrdinalIgnoreCase)) return (true, L.T("Raiz das entradas de desinstalação"));
+            if (k.StartsWith(@"HKLM\SYSTEM", StringComparison.OrdinalIgnoreCase)) return (true, L.T("Configuração do sistema (HKLM\\SYSTEM)"));
             if (k.EndsWith(@"\CurrentVersion\Run", StringComparison.OrdinalIgnoreCase) || k.EndsWith(@"\CurrentVersion\RunOnce", StringComparison.OrdinalIgnoreCase)
-                || k.EndsWith(@"\App Paths", StringComparison.OrdinalIgnoreCase)) return (true, "Chave compartilhada do Windows");
+                || k.EndsWith(@"\App Paths", StringComparison.OrdinalIgnoreCase)) return (true, L.T("Chave compartilhada do Windows"));
             if (k.Contains(@"\Microsoft\", StringComparison.OrdinalIgnoreCase)
                 && !k.Contains(@"\CurrentVersion\Uninstall\", StringComparison.OrdinalIgnoreCase)
                 && !k.Contains(@"\CurrentVersion\App Paths\", StringComparison.OrdinalIgnoreCase)
                 && !k.Contains(@"\Installer\", StringComparison.OrdinalIgnoreCase))
-                return (false, "Chave dentro da área da Microsoft/Windows");
+                return (false, L.T("Chave dentro da área da Microsoft/Windows"));
         }
         return (false, null);
     }
@@ -236,27 +236,31 @@ public static class RiskClassifier
         };
         if (prot.blocked) { Danger(f, prot.reason!); f.IsBlocked = true; return; }
         if (f.Kind == FindingKind.Directory && ProtectionList.IsOwnAppFolder(f.Path))
-        { Danger(f, "Pasta do próprio DeepUninstaller"); f.IsBlocked = true; return; }
-        if (prot.reason != null) { Danger(f, prot.reason); return; }
+        { Danger(f, L.T("Pasta do próprio DeepUninstaller")); f.IsBlocked = true; return; }
+        // Os dados do próprio app da Loja ficam numa área que, em geral, é perigosa (Local\Packages) — mas a pasta com a família EXATA dele é só dele.
+        bool ownPackage = ev.App.IsPackaged && ev.App.StoreId != null && f.Confidence == 100
+            && (f.Path.Equals(Path.Combine(KnownDirs.Local, "Packages", ev.App.StoreId), StringComparison.OrdinalIgnoreCase)
+                || f.Kind == FindingKind.RegistryKey && f.Path.EndsWith(@"\BackgroundAccessApplications\" + ev.App.StoreId, StringComparison.OrdinalIgnoreCase));
+        if (prot.reason != null && !ownPackage) { Danger(f, prot.reason); return; }
 
         if (f.Kind is FindingKind.Directory or FindingKind.File)
         {
             // Componente: a pasta do programa principal (ou qualquer pasta que a contenha) nunca sai.
             var host = ev.HostDirs.FirstOrDefault(h => PathUtil.IsUnderOrEqual(h.Dir, f.Path));
-            if (host.Dir != null) { Danger(f, $"Pasta do programa principal “{host.Host}” — só os arquivos deste componente serão removidos"); f.IsBlocked = true; return; }
-            if (f.IsComponentFile) { if (f.Confidence < 80) Caution(f, "Arquivo dentro da pasta do programa principal — confira"); return; }
+            if (host.Dir != null) { Danger(f, L.F($"Pasta do programa principal “{host.Host}” — só os arquivos deste componente serão removidos")); f.IsBlocked = true; return; }
+            if (f.IsComponentFile) { if (f.Confidence < 80) Caution(f, L.T("Arquivo dentro da pasta do programa principal — confira")); return; }
 
             var underTarget = ev.IsUnderInstallDir(f.Path);
             foreach (var o in ev.OtherApps.Where(o => !o.IsComponentOfTarget))
             {
                 foreach (var od in o.InstallDirs)
                 {
-                    if (PathUtil.IsUnderOrEqual(od, f.Path)) { Danger(f, $"Contém a instalação de “{o.Name}”"); f.IsBlocked = !underTarget && PathUtil.IsStrictlyUnder(od, f.Path); return; }
-                    if (!underTarget && PathUtil.IsStrictlyUnder(f.Path, od)) { Danger(f, $"Está dentro da pasta de “{o.Name}”"); return; }
+                    if (PathUtil.IsUnderOrEqual(od, f.Path)) { Danger(f, L.F($"Contém a instalação de “{o.Name}”")); f.IsBlocked = !underTarget && PathUtil.IsStrictlyUnder(od, f.Path); return; }
+                    if (!underTarget && PathUtil.IsStrictlyUnder(f.Path, od)) { Danger(f, L.F($"Está dentro da pasta de “{o.Name}”")); return; }
                 }
             }
             if (!underTarget && EvidenceBuilder.SharedRuntimeRx().IsMatch(PathUtil.Leaf(f.Path)))
-            { Danger(f, "Parece ser um componente compartilhado (runtime/redistribuível)"); return; }
+            { Danger(f, L.T("Parece ser um componente compartilhado (runtime/redistribuível)")); return; }
         }
 
         // Programa já removido: se um programa que está instalado AGORA tem o mesmo nome (ex.: você reinstalou uma versão nova),
@@ -268,7 +272,7 @@ public static class RiskClassifier
             if (liveOwner != null)
             {
                 f.LiveOwner = liveOwner.Name;
-                Danger(f, $"Mesmo nome de um programa que está instalado agora: “{liveOwner.Name}” — pode ser dele, não do que foi removido"); return;
+                Danger(f, L.F($"Mesmo nome de um programa que está instalado agora: “{liveOwner.Name}” — pode ser dele, não do que foi removido")); return;
             }
         }
 
@@ -279,17 +283,17 @@ public static class RiskClassifier
             if (owner != null && !ev.NameTokens.Contains(leaf) && !ev.FolderTokens.Contains(leaf))
             {
                 if (ev.App.IsGhost) f.LiveOwner = owner.Name;
-                Danger(f, $"O nome corresponde a outro programa instalado: “{owner.Name}”"); return;
+                Danger(f, L.F($"O nome corresponde a outro programa instalado: “{owner.Name}”")); return;
             }
             if (f.IsPublisherFolder && ev.PublisherHasOtherApps)
-            { Danger(f, "Pasta do fabricante — há outros programas dele instalados"); return; }
+            { Danger(f, L.T("Pasta do fabricante — há outros programas dele instalados")); return; }
         }
 
-        if (f.Category == FindingCategory.Saves) { Caution(f, "Contém saves/progresso — faça backup se quiser manter"); return; }
+        if (f.Category == FindingCategory.Saves) { Caution(f, L.T("Contém saves/progresso — faça backup se quiser manter")); return; }
         if (f.Category == FindingCategory.InstallFolder && ev.HostedComponents.Count > 0)
-            f.Reasons.Add($"inclui também: {string.Join(", ", ev.HostedComponents)}");
+            f.Reasons.Add(L.F($"inclui também: {string.Join(", ", ev.HostedComponents)}"));
         if (f.CautionNote != null) { Caution(f, f.CautionNote); return; }
-        if (f.Confidence < 80) { Caution(f, "Encontrado só por semelhança de nome — confira antes de remover"); return; }
+        if (f.Confidence < 80) { Caution(f, L.T("Encontrado só por semelhança de nome — confira antes de remover")); return; }
     }
 
     private static void Danger(Finding f, string why) { f.Risk = RiskLevel.Dangerous; f.RiskReason = why; }

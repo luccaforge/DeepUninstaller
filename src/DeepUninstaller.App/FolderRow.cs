@@ -13,6 +13,7 @@ public partial class FolderRow : ObservableObject
     public FolderRow(FolderEntry e) { E = e; }
 
     [ObservableProperty] private bool isChecked;
+    public override string ToString() => $"{Name}, {CertaintyLabel}, {SizeLabel}";
 
     public string Name => E.Name;
     public bool IsFile => E.IsFile;
@@ -21,8 +22,8 @@ public partial class FolderRow : ObservableObject
     public string FullPath => E.Path;
     public string RootLabel => E.RootLabel;
     public long Size => E.SizeBytes;
-    public string SizeLabel => E.Assoc == FolderAssoc.System ? "—" : E.SizeBytes > 0 ? Format.Bytes(E.SizeBytes) : (E.IsEmpty ? "vazia" : "0 B");
-    public string LastWriteLabel => E.LastWriteUtc == DateTime.MinValue ? "" : E.LastWriteUtc.ToLocalTime().ToString("dd/MM/yyyy");
+    public string SizeLabel => E.Assoc == FolderAssoc.System ? "—" : E.SizeBytes > 0 ? Format.Bytes(E.SizeBytes) : (E.IsEmpty ? L.T("vazia") : "0 B");
+    public string LastWriteLabel => E.LastWriteUtc == DateTime.MinValue ? "" : E.LastWriteUtc.ToLocalTime().ToString(L.Date);
 
     /// <summary>Pode ser marcada? Pastas do sistema nunca.</summary>
     public bool CanCheck => E.Assoc != FolderAssoc.System;
@@ -33,10 +34,10 @@ public partial class FolderRow : ObservableObject
 
     public string CertaintyLabel => E.Usage is null ? "—" : E.Usage.Certainty switch
     {
-        UselessCertainty.High => "Inútil — certeza alta",
-        UselessCertainty.Medium => "Talvez inútil — média",
-        UselessCertainty.InUse => E.Usage.InUseNow ? "EM USO agora" : "Em uso por programa",
-        _ => "Incerto — certeza baixa",
+        UselessCertainty.High => L.T("Inútil — certeza alta"),
+        UselessCertainty.Medium => L.T("Talvez inútil — média"),
+        UselessCertainty.InUse => E.Usage.InUseNow ? L.T("EM USO agora") : L.T("Em uso por programa"),
+        _ => L.T("Incerto — certeza baixa"),
     };
     public Brush CertaintyBrush => E.Usage is null ? Frozen("#6B7280") : E.Usage.Certainty switch
     {
@@ -50,23 +51,23 @@ public partial class FolderRow : ObservableObject
 
     public string AssocLabel => E.Assoc switch
     {
-        FolderAssoc.Installed => $"Instalado: {E.Program}",
-        FolderAssoc.Likely => $"Provavelmente: {E.Program}",
-        FolderAssoc.Removed => $"Já removido: {E.Program}",
+        FolderAssoc.Installed => L.F($"Instalado: {E.Program}"),
+        FolderAssoc.Likely => L.F($"Provavelmente: {E.Program}"),
+        FolderAssoc.Removed => L.F($"Já removido: {E.Program}"),
         FolderAssoc.System => E.Program switch
         {
-            null => "Sistema / Windows",
-            var p when p.StartsWith("driver ") => $"Driver / hardware ({p[7..]})",
-            var p => $"Protegida — {p}",
+            null => L.T("Sistema / Windows"),
+            var p when p.StartsWith("driver ") => L.F($"Driver / hardware ({p[7..]})"),
+            var p => L.F($"Protegida — {p}"),
         },
-        _ => E.IsEmpty ? (E.IsFile ? "Vazio" : "Vazia")
-            : E.IsUserContent ? "Arquivos seus (projeto)"
-            : E.Hint != null ? "Não associado — talvez " + E.Hint
-            : "Não associado a nenhum programa",
+        _ => E.IsEmpty ? (E.IsFile ? L.T("Vazio") : L.T("Vazia"))
+            : E.IsUserContent ? L.T("Arquivos seus (projeto)")
+            : E.Hint != null ? L.T("Não associado — talvez ") + E.Hint
+            : L.T("Não associado a nenhum programa"),
     };
 
-    public string Detail => E.Assoc == FolderAssoc.Unknown && E.Hint == null && !E.IsUserContent && E.Reason.StartsWith("Nenhuma prova")
-        ? "Nenhuma prova de dono — confira o conteúdo" : E.Reason;
+    public string Detail => E.Assoc == FolderAssoc.Unknown && E.Hint == null && !E.IsUserContent && E.Reason == L.T("Nenhuma prova de dono: o nome não bate com programa instalado ou removido e nada no sistema aponta para cá")
+        ? L.T("Nenhuma prova de dono — confira o conteúdo") : E.Reason;
 
     /// <summary>Tudo o que levou à classificação, para o usuário conferir (tooltip da coluna "a que pertence").</summary>
     public string ProofsTooltip
@@ -75,8 +76,8 @@ public partial class FolderRow : ObservableObject
         {
             var lines = E.Proofs.Count > 0 ? E.Proofs : new List<string> { E.Reason };
             var nl = Environment.NewLine;
-            return $"{AssocLabel}{nl}{nl}Por que o DeepUninstaller acha isso:{nl}• " + string.Join(nl + "• ", lines.Distinct().Take(6))
-                   + $"{nl}{nl}Certeza da identificação: {E.Confidence}%";
+            return L.F($"{AssocLabel}{nl}{nl}Por que o DeepUninstaller acha isso:{nl}• ") + string.Join(nl + "• ", lines.Distinct().Take(6))
+                   + L.F($"{nl}{nl}Certeza da identificação: {E.Confidence}%");
         }
     }
 

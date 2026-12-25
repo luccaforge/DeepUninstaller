@@ -64,7 +64,7 @@ public static partial class FolderAudit
         new(KnownDirs.LocalLow, @"AppData\LocalLow", FindingCategory.Saves),
         new(KnownDirs.ProgramData, "ProgramData", FindingCategory.UserData),
         new(KnownDirs.Documents, "Documentos", FindingCategory.Saves, IncludeFiles: false),
-        new(KnownDirs.UserProfile, "Pasta do usuário", FindingCategory.UserData),
+        new(KnownDirs.UserProfile, L.T("Pasta do usuário"), FindingCategory.UserData),
     };
 
     public static Root CustomRoot(string path) => new(path, PathUtil.Leaf(path), FindingCategory.UserData);
@@ -92,23 +92,23 @@ public static partial class FolderAudit
         {
             var n = TextNorm.Compact(leaf);
             if (n.Length < 3) return null;
-            if (Exact.TryGetValue(n, out var p)) return (exactKind, p, 90, $"O nome é o de “{p}”");
-            if (Publishers.TryGetValue(n, out var pp)) return (exactKind, pp, 75, $"Item do fabricante de “{pp}”");
-            if (Words.TryGetValue(n, out var wp)) return (likelyKind, wp, 60, $"O nome é uma palavra do nome de “{wp}”");
+            if (Exact.TryGetValue(n, out var p)) return (exactKind, p, 90, L.F($"O nome é o de “{p}”"));
+            if (Publishers.TryGetValue(n, out var pp)) return (exactKind, pp, 75, L.F($"Item do fabricante de “{pp}”"));
+            if (Words.TryGetValue(n, out var wp)) return (likelyKind, wp, 60, L.F($"O nome é uma palavra do nome de “{wp}”"));
 
             (FolderAssoc, string, int, string)? best = null;
             void Offer(int conf, string prog, string why) { if (best is null || conf > best.Value.Item3) best = (likelyKind, prog, conf, why); }
             foreach (var (t, prog) in Exact)
             {
-                if (t.Length >= 6 && n.Contains(t)) Offer(55, prog, $"O nome contém “{t}” (de “{prog}”)");
-                else if (t.Length >= 5 && n.Length > t.Length && n.StartsWith(t)) Offer(55, prog, $"O nome começa com “{t}” (de “{prog}”)");
-                else if (n.Length >= 6 && t.StartsWith(n) && n.Length >= t.Length * 0.6) Offer(50, prog, $"Nome parecido com o de “{prog}”");
-                else if (n.Length >= 4 && t.Length >= n.Length + 3 && t.Contains(n)) Offer(45, prog, $"O nome aparece no nome de “{prog}”");
+                if (t.Length >= 6 && n.Contains(t)) Offer(55, prog, L.F($"O nome contém “{t}” (de “{prog}”)"));
+                else if (t.Length >= 5 && n.Length > t.Length && n.StartsWith(t)) Offer(55, prog, L.F($"O nome começa com “{t}” (de “{prog}”)"));
+                else if (n.Length >= 6 && t.StartsWith(n) && n.Length >= t.Length * 0.6) Offer(50, prog, L.F($"Nome parecido com o de “{prog}”"));
+                else if (n.Length >= 4 && t.Length >= n.Length + 3 && t.Contains(n)) Offer(45, prog, L.F($"O nome aparece no nome de “{prog}”"));
             }
             foreach (var (t, prog) in Publishers)
             {
-                if (n.Length >= 5 && t.StartsWith(n)) Offer(65, prog, $"Item do fabricante de “{prog}”");
-                else if (t.Length >= 6 && n.Contains(t)) Offer(60, prog, $"O nome contém o fabricante “{t}” (de “{prog}”)");
+                if (n.Length >= 5 && t.StartsWith(n)) Offer(65, prog, L.F($"Item do fabricante de “{prog}”"));
+                else if (t.Length >= 6 && n.Contains(t)) Offer(60, prog, L.F($"O nome contém o fabricante “{t}” (de “{prog}”)"));
             }
             return best;
         }
@@ -204,20 +204,20 @@ public static partial class FolderAudit
     public static async Task<List<FolderEntry>> ScanAsync(IReadOnlyList<Root> roots, IReadOnlyList<InstalledApp> installed, IReadOnlyList<InstalledApp> portable,
         IProgress<string>? progress = null, Action<FolderEntry>? onEntry = null, CancellationToken ct = default, string? profileDir = null)
     {
-        progress?.Report("Lendo os programas instalados…");
+        progress?.Report(L.T("Lendo os programas instalados…"));
         var live = installed.Where(a => !OrphanFinder.IsBrokenEntry(a)).Concat(portable).ToList();
         var liveIdx = await Task.Run(() => BuildIndex(live), ct);
 
-        progress?.Report("Procurando provas de programas já removidos…");
+        progress?.Report(L.T("Procurando provas de programas já removidos…"));
         var ghosts = await Task.Run(() => OrphanFinder.FindGhosts(installed, portable, ct), ct);
         var ghostIdx = BuildIndex(ghosts);
 
-        progress?.Report("Lendo as configurações das ferramentas (Claude, MCP, Git, npm…)…");
+        progress?.Report(L.T("Lendo as configurações das ferramentas (Claude, MCP, Git, npm…)…"));
         var cfg = await Task.Run(() => ConfigIndex.Build(profileDir), ct);
         var pathNames = await Task.Run(PathExecutables, ct);
 
         // As provas de "quem usa" são também as melhores provas de "de quem é": monta ANTES de classificar.
-        progress?.Report("Reunindo quem aponta para cada pasta (atalhos, serviços, tarefas, registro)…");
+        progress?.Report(L.T("Reunindo quem aponta para cada pasta (atalhos, serviços, tarefas, registro)…"));
         var cmdLines = await Task.Run(LiveUse.RunningCommandLines, ct);
         var refs = await Task.Run(() => ReferenceIndex.Build(live, progress, ct, cfg, cmdLines), ct);
         var running = await Task.Run(LiveUse.RunningImages, ct);
@@ -230,7 +230,7 @@ public static partial class FolderAudit
         {
             ct.ThrowIfCancellationRequested();
             if (!Directory.Exists(r.Path)) continue;
-            progress?.Report($"Lendo {r.Label}…");
+            progress?.Report(L.F($"Lendo {r.Label}…"));
             foreach (var d in PathUtil.Dirs(r.Path)) candidates.Add((d, false, r));
             if (r.IncludeFiles) foreach (var f in PathUtil.Files(r.Path)) candidates.Add((f, true, r));
         }
@@ -250,7 +250,7 @@ public static partial class FolderAudit
             catch (OperationCanceledException) { throw; }
             catch (Exception swallowed) { Log.Swallowed(swallowed); }
             var n = Interlocked.Increment(ref done);
-            if (n % 10 == 0 || n == total) progress?.Report($"Analisando… {n}/{total}");
+            if (n % 10 == 0 || n == total) progress?.Report(L.F($"Analisando… {n}/{total}"));
             return ValueTask.CompletedTask;
         });
 
@@ -258,7 +258,7 @@ public static partial class FolderAudit
         var targets = entries.Where(e => e.Assoc != FolderAssoc.System).ToList();
         if (targets.Count > 0)
         {
-            progress?.Report("Reunindo provas de uso de cada item…");
+            progress?.Report(L.T("Reunindo provas de uso de cada item…"));
             var analyzer = new UsageAnalyzer(refs, running);
             int analyzed = 0;
             await Parallel.ForEachAsync(targets, new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = ct }, (e, token) =>
@@ -267,7 +267,7 @@ public static partial class FolderAudit
                 catch (OperationCanceledException) { throw; }
                 catch (Exception swallowed) { Log.Swallowed(swallowed); }
                 var n = Interlocked.Increment(ref analyzed);
-                if (n % 10 == 0 || n == targets.Count) progress?.Report($"Checando se estão em uso… {n}/{targets.Count}");
+                if (n % 10 == 0 || n == targets.Count) progress?.Report(L.F($"Checando se estão em uso… {n}/{targets.Count}"));
                 return ValueTask.CompletedTask;
             });
         }
@@ -294,7 +294,7 @@ public static partial class FolderAudit
         if (u.Certainty == UselessCertainty.InUse)
         {
             f.Risk = RiskLevel.Dangerous;
-            f.RiskReason = "EM USO — " + u.Summary(2);
+            f.RiskReason = L.T("EM USO — ") + u.Summary(2);
         }
         else if (e.Assoc is FolderAssoc.Unknown or FolderAssoc.Removed or FolderAssoc.Likely)
         {
@@ -326,7 +326,7 @@ public static partial class FolderAudit
                 try { stats = StatsForFile(new FileInfo(path)); size = stats.Size; empty = size == 0; } catch { stats = FolderStats.Empty; empty = true; }
                 if (assoc == FolderAssoc.Unknown)
                 {
-                    if (empty) reason = "Arquivo vazio";
+                    if (empty) reason = L.T("Arquivo vazio");
                     else hint = FileHint(path) ?? hint;
                 }
             }
@@ -337,7 +337,7 @@ public static partial class FolderAudit
                 empty = PathUtil.EntryCount(path) == 0;
                 if (assoc == FolderAssoc.Unknown)
                 {
-                    if (empty) reason = "Pasta vazia";
+                    if (empty) reason = L.T("Pasta vazia");
                 }
             }
         }
@@ -350,14 +350,14 @@ public static partial class FolderAudit
             case FolderAssoc.System:
                 f.IsBlocked = prot.blocked; f.Risk = RiskLevel.Dangerous; f.RiskReason = reason; break;
             case FolderAssoc.Installed:
-                f.Risk = RiskLevel.Dangerous; f.RiskReason = $"Pertence a “{program}” (em uso neste PC) — remover pode apagar dados dele"; break;
+                f.Risk = RiskLevel.Dangerous; f.RiskReason = L.F($"Pertence a “{program}” (em uso neste PC) — remover pode apagar dados dele"); break;
             case FolderAssoc.Likely:
-                f.Risk = RiskLevel.Caution; f.RiskReason = $"Provavelmente pertence a “{program}” — confira antes"; break;
+                f.Risk = RiskLevel.Caution; f.RiskReason = L.F($"Provavelmente pertence a “{program}” — confira antes"); break;
             case FolderAssoc.Removed:
-                f.Risk = RiskLevel.Caution; f.RiskReason = $"Sobra de “{program}” (não está mais neste PC) — pode ter saves ou configurações"; break;
+                f.Risk = RiskLevel.Caution; f.RiskReason = L.F($"Sobra de “{program}” (não está mais neste PC) — pode ter saves ou configurações"); break;
             default:
                 f.Risk = RiskLevel.Caution;
-                f.RiskReason = empty ? $"{(isFile ? "Arquivo" : "Pasta")} vazi{(isFile ? "o" : "a")}" : hint != null ? $"Não associado a programa instalado — o conteúdo lembra “{hint}”" : $"Não associado a nenhum programa instalado — confira o conteúdo antes";
+                f.RiskReason = empty ? isFile ? L.T("Arquivo vazio") : L.T("Pasta vazia") : hint != null ? L.F($"Não associado a programa instalado — o conteúdo lembra “{hint}”") : L.F($"Não associado a nenhum programa instalado — confira o conteúdo antes");
                 break;
         }
         return new FolderEntry
@@ -380,10 +380,10 @@ public static partial class FolderAudit
         }
         return ext switch
         {
-            ".log" => "arquivo de log",
-            ".tmp" or ".temp" => "arquivo temporário",
-            ".bak" or ".old" or ".backup" => "cópia de segurança antiga",
-            ".dmp" => "dump de travamento",
+            ".log" => L.T("arquivo de log"),
+            ".tmp" or ".temp" => L.T("arquivo temporário"),
+            ".bak" or ".old" or ".backup" => L.T("cópia de segurança antiga"),
+            ".dmp" => L.T("dump de travamento"),
             _ => null,
         };
     }

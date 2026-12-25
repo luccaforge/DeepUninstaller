@@ -70,7 +70,7 @@ public static class LudusaviSource
             var dir = Path.GetDirectoryName(IndexPath(cache))!;
             Directory.CreateDirectory(dir);
             var yaml = Path.Combine(dir, "manifest.yaml");
-            progress?.Report("Baixando a lista de saves dos jogos (só na primeira vez)…");
+            progress?.Report(L.T("Baixando a lista de saves dos jogos (só na primeira vez)…"));
             if (!await client.DownloadFileAsync(ManifestUrl, yaml, progress, ct)) return HasAnyIndex(cache);
             if (!VerifySha256(yaml, ManifestSha256))
             {
@@ -78,7 +78,7 @@ public static class LudusaviSource
                 try { File.Delete(yaml); } catch (Exception swallowed) { Log.Swallowed(swallowed); }
                 return HasAnyIndex(cache);
             }
-            progress?.Report("Preparando a lista de saves dos jogos…");
+            progress?.Report(L.T("Preparando a lista de saves dos jogos…"));
             var tmp = IndexPath(cache) + ".tmp";
             var count = await Task.Run(() => BuildIndex(yaml, tmp), ct);
             try { File.Delete(yaml); } catch (Exception swallowed) { Log.Swallowed(swallowed); }
@@ -244,13 +244,13 @@ public static class LudusaviSource
             // Dentro da pasta de instalação já é coberto pela pasta do jogo.
             if (baseDir != null && PathUtil.IsUnderOrEqual(p, baseDir)) continue;
             var cat = f[1] == "s" ? FindingCategory.Saves : FindingCategory.UserData;
-            result.Add(new DocumentedPath(FindingKind.Directory, p, cat, "lista pública de saves (PCGamingWiki)"));
+            result.Add(new DocumentedPath(FindingKind.Directory, p, cat, L.T("lista pública de saves (PCGamingWiki)")));
         }
         foreach (var r in e.Registry)
         {
             var p = PathTemplate.ExpandRegistry(r[0]);
             if (p is null || !seen.Add(p)) continue;
-            result.Add(new DocumentedPath(FindingKind.RegistryKey, p, FindingCategory.Registry, "lista pública de saves (PCGamingWiki)"));
+            result.Add(new DocumentedPath(FindingKind.RegistryKey, p, FindingCategory.Registry, L.T("lista pública de saves (PCGamingWiki)")));
         }
         return result;
     }

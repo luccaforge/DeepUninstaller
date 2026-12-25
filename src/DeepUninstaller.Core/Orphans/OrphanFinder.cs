@@ -11,6 +11,9 @@ namespace DeepUninstaller.Core.Orphans;
 /// <summary>Um programa que já foi removido e o que sobrou dele.</summary>
 public sealed class OrphanResult
 {
+    /// <summary>Lido pelos leitores de tela.</summary>
+    public override string ToString() => $"{Name}, {CountLabel}, {SizeLabel}";
+
     public required InstalledApp Ghost { get; init; }
     public required List<Finding> Findings { get; init; }
     public int ItemCount => Findings.Count(f => !f.IsBlocked);
@@ -18,10 +21,10 @@ public sealed class OrphanResult
     public string SizeLabel => TotalSize > 0 ? Format.Bytes(TotalSize) : "";
     public string Name => Ghost.Name;
     public string Initial => string.IsNullOrEmpty(Ghost.Name) ? "?" : Ghost.Name.TrimStart('{', '[', '(', '.')[..1].ToUpperInvariant();
-    public string CountLabel => ItemCount == 1 ? "1 item" : $"{ItemCount} itens";
+    public string CountLabel => ItemCount == 1 ? "1 item" : L.F($"{ItemCount} itens");
     /// <summary>Programas instalados agora com nome parecido — as sobras podem ser deles.</summary>
     public List<string> RelatedLive { get; init; } = new();
-    public string ProofText => (RelatedLive.Count > 0 ? $"⚠ Parecido com programa instalado: {string.Join(", ", RelatedLive.Take(2))}  •  " : "")
+    public string ProofText => (RelatedLive.Count > 0 ? L.F($"⚠ Parecido com programa instalado: {string.Join(", ", RelatedLive.Take(2))}  •  ") : "")
                                + string.Join("  •  ", Ghost.GhostProofs.Distinct().Take(2));
 }
 
@@ -122,8 +125,8 @@ public static partial class OrphanFinder
                 var iconExe = PathUtil.ExtractExePath(RegUtil.GetString(k, "DisplayIcon"));
 
                 string? proof = null;
-                if (loc != null && Missing(loc)) proof = $"A entrada de desinstalação aponta para uma pasta que não existe mais ({loc})";
-                else if (loc == null && uninstExe != null && Missing(uninstExe)) proof = $"O desinstalador registrado não existe mais ({uninstExe})";
+                if (loc != null && Missing(loc)) proof = L.F($"A entrada de desinstalação aponta para uma pasta que não existe mais ({loc})");
+                else if (loc == null && uninstExe != null && Missing(uninstExe)) proof = L.F($"O desinstalador registrado não existe mais ({uninstExe})");
                 if (proof is null) continue;
 
                 var g = Get(name, pub);
@@ -163,7 +166,7 @@ public static partial class OrphanFinder
             var g = Get(name, h.Company);
             if (!g.KnownExePaths.Contains(exe)) g.KnownExePaths.Add(exe);
             g.InstallLocation ??= appFolder;
-            g.GhostProofs.Add($"O Windows lembra de ter executado {Path.GetFileName(exe)}, mas a pasta do programa não existe mais ({appFolder})");
+            g.GhostProofs.Add(L.F($"O Windows lembra de ter executado {Path.GetFileName(exe)}, mas a pasta do programa não existe mais ({appFolder})"));
         }
 
         // C) Pastas em Program Files que só têm dados (nenhum .exe/.dll) e não pertencem a nenhum programa instalado
@@ -181,7 +184,7 @@ public static partial class OrphanFinder
                 if (!DataOnly(d)) continue;
                 var g = Get(leaf, null);
                 g.InstallLocation ??= d;
-                g.GhostProofs.Add($"Pasta em {PathUtil.Leaf(pf)} sem nenhum programa dentro (só dados) e sem programa instalado com esse nome");
+                g.GhostProofs.Add(L.F($"Pasta em {PathUtil.Leaf(pf)} sem nenhum programa dentro (só dados) e sem programa instalado com esse nome"));
             }
 
         return ghosts.Values.OrderBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
@@ -259,15 +262,15 @@ public static partial class OrphanFinder
     public static async Task<List<OrphanResult>> FindAsync(IReadOnlyList<InstalledApp> installed, IReadOnlyList<InstalledApp> portable,
         IProgress<string>? progress = null, Action<OrphanResult>? onFound = null, CancellationToken ct = default)
     {
-        progress?.Report("Procurando provas de programas que já foram removidos…");
+        progress?.Report(L.T("Procurando provas de programas que já foram removidos…"));
         var ghosts = await Task.Run(() => FindGhosts(installed, portable, ct), ct);
-        progress?.Report($"{ghosts.Count} candidato(s). Procurando as sobras de cada um…");
+        progress?.Report(L.F($"{ghosts.Count} candidato(s). Procurando as sobras de cada um…"));
 
         var all = installed.Where(a => !IsBrokenEntry(a)).Concat(portable).ToList();
         var results = new List<OrphanResult>();
         var gate = new object();
         int done = 0;
-        progress?.Report($"Analisando sobras… 0/{Math.Min(ghosts.Count, 150)}  (cada programa leva alguns segundos)");
+        progress?.Report(L.F($"Analisando sobras… 0/{Math.Min(ghosts.Count, 150)}  (cada programa leva alguns segundos)"));
         await Parallel.ForEachAsync(ghosts.Take(150), new ParallelOptions { MaxDegreeOfParallelism = 3, CancellationToken = ct }, async (g, token) =>
         {
             try
@@ -288,7 +291,7 @@ public static partial class OrphanFinder
             catch (OperationCanceledException) { throw; }
             catch (Exception swallowed) { Log.Swallowed(swallowed); }
             var n = Interlocked.Increment(ref done);
-            progress?.Report($"Analisando sobras… {n}/{Math.Min(ghosts.Count, 150)}");
+            progress?.Report(L.F($"Analisando sobras… {n}/{Math.Min(ghosts.Count, 150)}"));
         });
         return results.OrderByDescending(r => r.TotalSize).ThenBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
     }
